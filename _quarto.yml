@@ -9,6 +9,17 @@ project:
   resources:
     - assets/**
     - .nojekyll
+    - "!backend/**"
+    - "!tests/**"
+    - "!internal/**"
+    - "!materiales-profesor/**"
+    - "!.venv/**"
+    - "!var/**"
+    - "!.env*"
+    - "!**/*.sqlite*"
+    - "!**/*.db"
+    - "!requirements*.txt"
+    - "!pytest.ini"
 
 lang: es
 website:
