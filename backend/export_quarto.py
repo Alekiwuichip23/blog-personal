@@ -67,7 +67,7 @@ def landing_card(entry, folder, destination, media_root, root):
     resources = Images(body).paths | ({image} if image else set())
     for resource in resources:
         if resource.startswith("/media/"):
-            file = media_file(media_root or root / "var/media", resource.removeprefix("/media/"))
+            file = media_file(media_root or root / "var/uploads", resource.removeprefix("/media/"))
             target = destination / folder / "media" / file.name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, target)
@@ -99,7 +99,7 @@ def export(snapshot, destination, root=ROOT, media_root=None):
         paths = Images(render_blocks(entry["document"]["canvas_blocks"])).paths | {entry["presentation"].get("image", "")}
         for resource in paths:
             if resource.startswith("/media/"):
-                file = media_file(media_root or root / "var/media", resource.removeprefix("/media/"))
+                file = media_file(media_root or root / "var/uploads", resource.removeprefix("/media/"))
                 target = destination / "media" / file.name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(file, target)

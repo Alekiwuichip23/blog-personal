@@ -14,7 +14,7 @@ def image_path(value, media_root=None):
         return ""
     if value.startswith("/media/"):
         from .media import media_file
-        media_file(media_root or ROOT / "var/media", value.removeprefix("/media/"))
+        media_file(media_root or ROOT / "var/uploads", value.removeprefix("/media/"))
         return value
     path = PurePosixPath(value.lstrip("/"))
     if "\\" in value or ".." in path.parts or not str(path).startswith("assets/images/"):
@@ -40,7 +40,7 @@ def store_presentation(db, doc, values):
     data = {**current, **values}
     from .categories import normalize
     data['categories'] = normalize(data.get('categories', []))
-    data["image"] = image_path(data.get("image", ""), Path(db.execute("PRAGMA database_list").fetchone()[2]).parent / "media")
+    data["image"] = image_path(data.get("image", ""), Path(db.execute("PRAGMA database_list").fetchone()[2]).parent / "uploads")
     db.execute("INSERT INTO presentations VALUES(?,?,?) ON CONFLICT(document_id) DO UPDATE SET data=excluded.data", (doc["document_id"], current["path"], json.dumps(data)))
     return data
 

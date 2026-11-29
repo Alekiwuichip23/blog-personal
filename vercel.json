@@ -1,18 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "builds": [
-    {
-      "src": "backend/main.py",
-      "use": "@vercel/python",
-      "config": {
-        "includeFiles": "{backend/admin_assets/**,backend/admin_views/**,docs/**,portafolio/**,producto/**,assets/images/**,templates/**}"
-      }
+  "functions": {
+    "backend/main.py": {
+      "includeFiles": "{backend/admin_assets/**,backend/admin_views/**,docs/**,portafolio/**,producto/**,assets/images/**,templates/**}"
     }
-  ],
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "/backend/main.py"
-    }
-  ]
+  }
 }

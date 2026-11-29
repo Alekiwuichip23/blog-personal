@@ -15,7 +15,7 @@ LIMIT = 8 * 1024 * 1024
 router = APIRouter()
 
 def directory(database):
-    return database.path.parent / 'media'
+    return database.path.parent / 'uploads'
 
 def media_file(folder, name):
     if not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp)', name):
