@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import urlsplit
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,9 +11,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import admin, api
 from .auth import Auth
-from .config import ROOT, Settings
+from .config import Settings
 from .db import Database
 from .services import CMS, Problem
+
+BACKEND_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_ROOT.parent
 
 
 def create_app(settings=None):
@@ -21,6 +26,21 @@ def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(app):
         database.initialize()
+        if settings.admin_password:
+            with database.transaction() as db:
+                has_admin = db.execute("SELECT 1 FROM users WHERE username=?", (settings.admin_username,)).fetchone()
+            if not has_admin:
+                try:
+                    app.state.auth.create_admin(settings.admin_username, settings.admin_password)
+                except ValueError:
+                    with database.transaction() as db:
+                        if not db.execute("SELECT 1 FROM users WHERE username=?", (settings.admin_username,)).fetchone():
+                            raise
+        elif os.getenv("VERCEL") == "1":
+            with database.transaction() as db:
+                has_admin = db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+            if not has_admin:
+                raise RuntimeError("Configura CMS_ADMIN_PASSWORD (mínimo 12 caracteres) para crear el administrador inicial en Vercel.")
         yield
 
     app = FastAPI(title="CMS Core · Alessandra", version="0.2.0", docs_url=None,
@@ -28,7 +48,11 @@ def create_app(settings=None):
                   description="CMS local: publicación con instantáneas, compilación externa y adaptadores autenticados. PARAGRAPH es una extensión provisional autorizada. Consulte internal/integracion-cms.md.")
     app.state.settings, app.state.database = settings, database
     app.state.auth, app.state.cms = Auth(database, settings), CMS(database, settings)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[urlsplit(settings.origin).hostname])
+    allowed_hosts = {urlsplit(settings.origin).hostname}
+    for host in (os.getenv("VERCEL_URL"), os.getenv("VERCEL_PROJECT_PRODUCTION_URL")):
+        if host:
+            allowed_hosts.add(urlsplit("//" + host).hostname)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(allowed_hosts))
 
     @app.middleware("http")
     async def private_headers(request: Request, call_next):
@@ -62,15 +86,15 @@ def create_app(settings=None):
     from .media import router as media_router
     app.include_router(media_router)
     app.include_router(api.router)
-    app.mount("/portafolio", StaticFiles(directory=str(ROOT / "portafolio"), html=True, check_dir=False), name="public-portfolio")
-    app.mount("/producto", StaticFiles(directory=str(ROOT / "producto"), html=True, check_dir=False), name="public-product")
-    app.mount("/admin/assets/react", StaticFiles(directory=str(admin.ROOT / "admin_assets/react"), check_dir=False), name="admin-react-assets")
+    app.mount("/portafolio", StaticFiles(directory=str(PROJECT_ROOT / "portafolio"), html=True, check_dir=False), name="public-portfolio")
+    app.mount("/producto", StaticFiles(directory=str(PROJECT_ROOT / "producto"), html=True, check_dir=False), name="public-product")
+    app.mount("/admin/assets/react", StaticFiles(directory=str(BACKEND_ROOT / "admin_assets/react"), check_dir=False), name="admin-react-assets")
     app.include_router(admin.router)
     from .integrations import router as integration_router
     app.include_router(integration_router)
     from .live_preview import router as preview_router
     app.include_router(preview_router)
-    app.mount("/", StaticFiles(directory=str(ROOT / "docs"), html=True, check_dir=False), name="public-quarto")
+    app.mount("/", StaticFiles(directory=str(PROJECT_ROOT / "docs"), html=True, check_dir=False), name="public-quarto")
     return app
 
 

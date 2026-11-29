@@ -12,7 +12,7 @@ from .auth import require_admin
 from .services import Problem
 
 router = APIRouter(prefix="/admin", include_in_schema=False)
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
 views = Jinja2Templates(directory=str(ROOT / "admin_views"))
 CSS = (ROOT / "admin_assets/admin.css").read_text(encoding="utf-8")
 EDITOR_REVISION = '2026-10-28-preview-3'
