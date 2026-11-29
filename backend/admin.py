@@ -1,8 +1,10 @@
 from pathlib import Path
+import hashlib
+from html import escape
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
@@ -13,10 +15,28 @@ router = APIRouter(prefix="/admin", include_in_schema=False)
 ROOT = Path(__file__).parent
 views = Jinja2Templates(directory=str(ROOT / "admin_views"))
 CSS = (ROOT / "admin_assets/admin.css").read_text(encoding="utf-8")
+EDITOR_REVISION = '2026-10-28-preview-3'
+ASSET_REVISION = hashlib.sha256((ROOT / 'admin_assets/admin.js').read_bytes()).hexdigest()[:16]
+REACT_INDEX = ROOT / 'admin_assets/react/index.html'
 
 
 def render(request, view, *, admin=None, csrf="", error="", status=200, document_id=""):
-    return views.TemplateResponse(request=request, name="panel.html", context={"view": view, "admin": admin, "csrf": csrf, "error": error, "document_id": document_id, "css": CSS}, status_code=status)
+    return views.TemplateResponse(request=request, name="panel.html", context={"view": view, "admin": admin, "csrf": csrf, "error": error, "document_id": document_id, "css": (ROOT / 'admin_assets/admin.css').read_text(encoding='utf-8'), "editor_revision": EDITOR_REVISION, "asset_revision": ASSET_REVISION}, status_code=status)
+
+
+def spa_response(admin):
+    if not REACT_INDEX.is_file():
+        raise Problem(503, "ADMIN_UI_NOT_BUILT", "El panel React no está compilado. Ejecuta npm run build en frontend/.")
+    page = REACT_INDEX.read_text(encoding="utf-8")
+    csrf_meta = f'<meta name="csrf-token" content="{escape(admin["csrf"], quote=True)}">'
+    page = page.replace("</head>", f"  {csrf_meta}\n</head>", 1)
+    return HTMLResponse(page)
+
+
+@router.get('/editor-status')
+def editor_status(admin=Depends(require_admin)):
+    current = hashlib.sha256((ROOT / 'admin_assets/admin.js').read_bytes()).hexdigest()[:16]
+    return {'revision': EDITOR_REVISION, 'assets_current': current == ASSET_REVISION}
 
 
 def login_page(request, error="", status=200):
@@ -72,32 +92,32 @@ def csrf(request: Request, admin=Depends(require_admin)):
 
 @router.get("/")
 def dashboard(request: Request, admin=Depends(require_admin)):
-    return render(request, "dashboard", admin=admin, csrf=admin["csrf"])
+    return spa_response(admin)
 
 
 @router.get("/documents")
 def documents(request: Request, admin=Depends(require_admin)):
-    return render(request, "documents", admin=admin, csrf=admin["csrf"])
+    return spa_response(admin)
 
 
 @router.get("/documents/new")
 def new_document(request: Request, admin=Depends(require_admin)):
-    return render(request, "editor", admin=admin, csrf=admin["csrf"])
+    return spa_response(admin)
 
 
 @router.get("/documents/{document_id}/edit")
 def edit_document(document_id: str, request: Request, admin=Depends(require_admin)):
-    return render(request, "editor", admin=admin, csrf=admin["csrf"], document_id=document_id)
+    return spa_response(admin)
 
 
 @router.get("/templates")
 def templates(request: Request, admin=Depends(require_admin)):
-    return render(request, "templates", admin=admin, csrf=admin["csrf"])
+    return spa_response(admin)
 
 
 @router.get("/builds")
 def builds(request: Request, admin=Depends(require_admin)):
-    return render(request, "builds", admin=admin, csrf=admin["csrf"])
+    return spa_response(admin)
 
 
 @router.get("/assets/admin.js")
@@ -113,3 +133,17 @@ def openapi(request: Request, admin=Depends(require_admin)):
 @router.get("/docs")
 def api_docs(admin=Depends(require_admin)):
     return get_swagger_ui_html(openapi_url="/admin/openapi.json", title="CMS Core · API privada")
+
+
+@router.get("/assets/vendor/{asset:path}")
+def vendor(asset: str, admin=Depends(require_admin)):
+    folder = (ROOT / "admin_assets/vendor").resolve()
+    path = (folder / asset).resolve()
+    if not path.is_relative_to(folder) or not path.is_file():
+        raise Problem(404, "NOT_FOUND", "Recurso no disponible.")
+    return FileResponse(path)
+
+
+@router.get("/{path:path}")
+def spa_subroute(path: str, admin=Depends(require_admin)):
+    return spa_response(admin)

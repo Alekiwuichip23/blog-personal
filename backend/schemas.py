@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, UUID7,
 from .block_extensions import BlockType, validate_paragraph
 
 # El PDF muestra dos valores de target/content_type, pero trunca el enumerador completo.
-ContentType = Literal["DEV_BLOG", "LANDING_CV"]
+ContentType = Literal["DEV_BLOG", "LANDING_CV", "LANDING_PRODUCT"]
 Status = Literal["BORRADOR", "EN_REVISION", "PUBLICADO", "ARCHIVADO"]
 Text = Annotated[str, Field(min_length=1)]
 Title = Annotated[str, Field(min_length=5)]
@@ -28,6 +28,7 @@ class TemplateCreate(Input):
     allow_published_edit: StrictBool
     metadata_contract: list[MetadataRule] = Field(min_length=1)
     layout_structure: dict[str, Any]
+    site_id: str = "site-blog"
 
     @model_validator(mode="after")
     def distinct_metadata(self):
@@ -45,6 +46,7 @@ class TemplateUpdate(Input):
     # Se aceptan solo para poder emitir el 409 contractual al intentar cambiarlos.
     target_type: ContentType | None = None
     allow_published_edit: StrictBool | None = None
+    site_id: str = "site-blog"
 
     @model_validator(mode="after")
     def distinct_metadata(self):
@@ -65,6 +67,11 @@ class BlockCreate(Input):
     def paragraph(self):
         if self.block_type == "PARAGRAPH":
             self.content_payload = validate_paragraph(self.content_payload)
+        if self.block_type == "RICH_TEXT":
+            from .rich_content import sanitize
+            if set(self.content_payload) != {"html"} or not isinstance(self.content_payload["html"], str):
+                raise ValueError("RICH_TEXT requiere un campo html de texto.")
+            self.content_payload = {"html": sanitize(self.content_payload["html"])}
         return self
 
 
@@ -79,6 +86,7 @@ class DocumentCreate(Input):
     template_id: UUID7
     metadata_values: dict[str, Any] | None = None
     canvas_blocks: list[BlockCreate] = Field(min_length=1)
+    site_id: str = "site-blog"
 
     @model_validator(mode="after")
     def ordered_blocks(self):
@@ -93,6 +101,7 @@ class DocumentUpdate(Input):
     template_id: UUID7 | None = None
     metadata_values: dict[str, Any] | None = None
     canvas_blocks: list[BlockEdit] = Field(min_length=1)
+    site_id: str = "site-blog"
 
     @model_validator(mode="after")
     def ordered_blocks(self):
@@ -108,6 +117,7 @@ class TemplateCreated(BaseModel):
     is_default: bool
     allow_published_edit: bool
     created_at: str
+    site_id: str = "site-blog"
 
 
 class TemplateView(BaseModel):
@@ -118,6 +128,7 @@ class TemplateView(BaseModel):
     allow_published_edit: bool
     metadata_contract: list[MetadataRule]
     layout_structure: dict[str, Any]
+    site_id: str = "site-blog"
 
 
 class TemplateUpdated(BaseModel):
@@ -126,6 +137,7 @@ class TemplateUpdated(BaseModel):
     is_default: bool
     metadata_contract: list[MetadataRule]
     layout_structure: dict[str, Any]
+    site_id: str = "site-blog"
 
 
 class TemplatePage(BaseModel):
@@ -143,6 +155,7 @@ class DocumentCreated(BaseModel):
     slug: str
     template_id: UUID7
     updated_at: str
+    site_id: str = "site-blog"
 
 
 class DocumentView(DocumentCreated):
@@ -166,18 +179,21 @@ class DocumentEdited(BaseModel):
     updated_at: str
     recompilation_triggered: bool
     job_id: UUID7 | None = None
+    site_id: str = "site-blog"
 
 
 class TemplateDeleted(BaseModel):
     deleted_template_id: UUID7
     reassigned_drafts_count: int
     active_fallback_template_id: UUID7
+    site_id: str = "site-blog"
 
 
 class Archived(BaseModel):
     document_id: UUID7
     status: Literal["ARCHIVADO"]
     updated_at: str
+    site_id: str = "site-blog"
 
 
 class Publish(Input):
@@ -195,8 +211,10 @@ class Presentation(Input):
     @model_validator(mode="after")
     def editorial_date(self):
         from datetime import date
+        from .categories import normalize
         if date.fromisoformat(self.date).isoformat()!=self.date:
             raise ValueError("Usa YYYY-MM-DD.")
+        self.categories = normalize(self.categories)
         return self
 
 
@@ -221,6 +239,7 @@ class Published(BaseModel):
     job_id: UUID7
     compilation: Literal["QUEUED"]
     deployment: Literal["NOT_REQUESTED"]
+    site_id: str = "site-blog"
 
 
 class ReviewSubmitted(BaseModel):
@@ -228,3 +247,32 @@ class ReviewSubmitted(BaseModel):
     status: Literal["EN_REVISION"]
     latest_review: dict[str, Any] | None
     review_request_id: UUID7
+    site_id: str = "site-blog"
+
+
+class SiteCreate(Input):
+    name: Text
+    slug: Slug
+    site_type: ContentType
+    domain: str | None = None
+    color: str | None = None
+    is_active: StrictBool = True
+
+
+class SiteView(BaseModel):
+    id: str
+    slug: str
+    name: str
+    site_type: ContentType
+    domain: str | None = None
+    color: str | None = None
+    is_active: bool = True
+    created_at: str
+
+
+class DashboardSummaryView(BaseModel):
+    period: str
+    totals: dict[str, Any]
+    sites: list[dict[str, Any]]
+    ranking: list[dict[str, Any]]
+    history: list[dict[str, Any]]

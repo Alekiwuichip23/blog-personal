@@ -1,3 +1,5 @@
+> Actualización 2026-10-28: RICH_TEXT y medios privados son extensiones locales adicionales. Véase [editor-visual.md](editor-visual.md); las referencias posteriores a imágenes solo en assets/ describen la etapa anterior.
+
 # Integración local CMS y Quarto
 
 ## Fuentes y alcance

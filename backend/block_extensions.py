@@ -2,7 +2,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, StrictStr
 
-BlockType = Literal["HEADING", "CODE", "PARAGRAPH"]
+BlockType = Literal["HEADING", "CODE", "PARAGRAPH", "RICH_TEXT"]
 
 
 class Paragraph(BaseModel):

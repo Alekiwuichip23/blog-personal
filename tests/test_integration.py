@@ -190,7 +190,7 @@ def test_websocket_auth_order_csrf_and_preview(authenticated,monkeypatch):
     with pytest.raises(WebSocketDenialResponse) as rejected:
         with client.websocket_connect(url,headers={"Origin":"http://other.test"}):pass
     assert rejected.value.status_code==403
-    monkeypatch.setattr("backend.live_preview.external_json",lambda *a,**k:{"html":"<p>Vista de prueba</p>"})
+    monkeypatch.setattr("backend.live_preview.external_json",lambda *a,**k:{"html":"<p>Vista de prueba</p>","protocol_version":2})
     with client.websocket_connect(url,headers={"Origin":"http://testserver"}) as ws:
         session=ws.receive_json()["session_id"]
         event={"session_id":session,"csrf_token":headers["X-CSRF-Token"],"sequence":1,"delta_canvas_blocks":[{"block_type":"PARAGRAPH","order_index":1,"content_payload":{"text":"Prueba\n\nDos párrafos"}}]}

@@ -120,7 +120,7 @@ def test_unique_slug_and_readonly_fields(authenticated):
     assert mutation(client, "PUT", f"/api/v1/documents/{key}", {"title": "Título correcto", "slug": "prueba", "canvas_blocks": data["canvas_blocks"], "status": "PUBLICADO"}, headers).status_code == 422
 
 
-@pytest.mark.parametrize("status,editable,expected", [("ARCHIVADO", False, 409), ("PUBLICADO", False, 409), ("PUBLICADO", True, 202), ("EN_REVISION", False, 200)])
+@pytest.mark.parametrize("status,editable,expected", [("ARCHIVADO", False, 409), ("PUBLICADO", False, 409), ("PUBLICADO", True, 409), ("EN_REVISION", False, 200)])
 def test_edit_state_restrictions(authenticated, status, editable, expected):
     app, client, headers, _ = authenticated
     data = draft_data(default_id(client))

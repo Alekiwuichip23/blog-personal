@@ -25,7 +25,7 @@ def run_once(database, *, build_root=None, renderer=None):
     try:
         if hashlib.sha256(job["snapshot"].encode()).hexdigest()!=job["digest"]:raise ValueError("Huella de instantánea incorrecta")
         snapshot=json.loads(job["snapshot"])
-        source=export(snapshot,folder/"source")
+        source=export(snapshot,folder/"source", media_root=database.path.parent/"media")
         if renderer:renderer(source)
         else:
             quarto=shutil.which("quarto")
@@ -36,8 +36,22 @@ def run_once(database, *, build_root=None, renderer=None):
             if result.returncode:raise RuntimeError("Quarto devolvió un error; consulta el registro privado del intento")
         artifact=source/"_site"
         if not (artifact/"index.html").is_file():raise RuntimeError("Quarto no produjo index.html")
+        # Public landing pages are carried through the isolated build and Pages output.
+        for landing in ("portafolio", "producto"):
+            source_landing = source / landing
+            artifact_landing = artifact / landing
+            if not (source_landing / "index.html").is_file():
+                raise RuntimeError(f"La exportaci?n no produjo {landing}/index.html")
+            if artifact_landing.exists():
+                shutil.rmtree(artifact_landing)
+            shutil.copytree(source_landing, artifact_landing)
         for file in artifact.rglob("*"):
             if file.is_file() and (file.suffix.lower() in {".py",".pdf",".sqlite3",".db"} or file.name.startswith(".env")):raise RuntimeError("Salida con recurso privado")
+        for landing in ("portafolio", "producto"):
+            pages_landing = ROOT / "docs" / landing
+            if pages_landing.exists():
+                shutil.rmtree(pages_landing)
+            shutil.copytree(artifact / landing, pages_landing)
         manifest={"job_id":job["id"],"snapshot_sha256":job["digest"],"attempt":attempt,"artifact_sha256":{p.relative_to(artifact).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in artifact.rglob("*") if p.is_file()},"deployment":"NOT_REQUESTED"}
         (folder/"manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
         with database.transaction() as db:db.execute("UPDATE builds SET status='SUCCEEDED',artifact=?,finished_at=?,error=NULL WHERE id=? AND status='RUNNING'",(str(artifact),now(),job["id"]))

@@ -6,13 +6,13 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Administración · Alessandra</title>
   <style>{{ css | safe }}</style>
-  {% if admin %}<script src="/admin/assets/admin.js" defer></script>{% endif %}
+  {% if admin %}<script src="/admin/assets/vendor/tinymce/tinymce.min.js" defer></script><script src="/admin/assets/vendor/purify.min.js" defer></script><script src="/admin/assets/vendor/markdown-it.min.js" defer></script><script src="/admin/assets/admin.js?v={{ asset_revision }}" defer></script>{% endif %}
 </head>
-<body data-view="{{ view }}" data-document-id="{{ document_id }}" data-csrf="{{ csrf }}">
+<body data-view="{{ view }}" data-document-id="{{ document_id }}" data-csrf="{{ csrf }}" data-editor-version="{{ editor_revision }}">
 <a class="skip" href="#contenido">Saltar al contenido</a>
 <header class="top"><a class="brand" href="/admin/">Alessandra · Administración</a>
 {% if admin %}
-<nav aria-label="Administración"><a href="/admin/documents">Documentos</a><a href="/admin/templates">Plantillas</a><a href="/admin/builds">Compilaciones</a><a href="/admin/docs">API</a></nav>
+<nav aria-label="Administración"><a href="/admin/documents">Artículos</a><a href="/admin/documents?type=LANDING_CV">Mi presentación</a><a href="/admin/templates">Plantillas</a></nav>
 <form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" type="submit">Cerrar sesión</button></form>
 {% endif %}</header>
 <main id="contenido">
@@ -29,33 +29,45 @@
 <div id="message" class="notice" role="status" aria-live="polite" hidden></div>
 {% if view == 'dashboard' %}
 <p class="eyebrow">PANEL PRIVADO</p><h1>Gestionar contenido</h1><p>Hola, {{ admin.username }}. Aquí puedes organizar plantillas y trabajar en borradores.</p>
-<div class="grid"><a class="card destination" href="/admin/documents"><h2>Documentos</h2><p>Crear y editar contenido en BORRADOR.</p></a><a class="card destination" href="/admin/templates"><h2>Plantillas</h2><p>Administrar estructura y reglas de metadatos.</p></a></div>
-<p class="notice">Publicar actualiza el estado editorial y encola una compilación aislada. No modifica docs/ ni despliega. Consulta los trabajos y sus errores en Compilaciones.</p><div id="service-status" class="notice"></div>
+<div class="grid"><a class="card destination" href="/admin/documents"><h2>Artículos</h2><p>Crear y editar contenido en BORRADOR.</p></a><a class="card destination" href="/admin/templates"><h2>Plantillas</h2><p>Administrar estructura y reglas de metadatos.</p></a></div>
+<p class="notice">Publicar actualiza el estado editorial y encola una compilación aislada. No modifica docs/ ni despliega. Consulta <a href="/admin/builds">Estado de publicación</a>.</p><div id="service-status" class="notice"></div>
 {% elif view == 'documents' %}
-<div class="heading"><h1>Documentos</h1><a class="button" href="/admin/documents/new">Crear borrador</a></div>
+<div class="heading"><h1>Artículos</h1><a class="button" href="/admin/documents/new">Crear borrador</a></div>
 <p>La salida local incluye las publicaciones del CMS y el contenido Quarto que todavía no administra. Los originales y el sitio publicado se conservan.</p>
 <div id="documents" class="grid" aria-live="polite"><p>Cargando documentos…</p></div>
 <button id="more" class="secondary" hidden>Mostrar siguientes</button>
 {% elif view == 'editor' %}
-<h1>{{ 'Editar documento' if document_id else 'Crear borrador' }}</h1>
-<p id="editor-state">Al guardar no se publica contenido. Los metadatos obligatorios se exigen al publicar, no al preparar el borrador.</p>
-<form id="document-form" class="card">
-<fieldset id="document-fields"><legend>Datos y lienzo</legend>
+<h1 id="editor-heading">{{ 'Abrir artículo' if document_id else 'Escribir artículo' }}</h1>
+<p id="editor-state" role="status">Cargando artículo…</p>
+<div id="editor-load-error" class="notice error" hidden><p id="editor-load-message" role="alert"></p><button id="retry-editor" type="button">Reintentar</button></div>
+<article id="article-reader" class="card" hidden></article>
+<form id="document-form" class="card writing-form" hidden>
+<fieldset id="document-fields" disabled><legend class="sr-only">Redacción del artículo</legend>
 <label for="title">Título</label><input id="title" name="title" required minlength="5">
-<label for="slug">Slug</label><input id="slug" name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required aria-describedby="slug-help"><p class="help" id="slug-help">Se propone desde el título. Puedes editarlo: usa minúsculas, números y guiones, por ejemplo, prueba-local. No se comprueba su disponibilidad hasta guardar.</p>
-<button type="button" id="generate-slug" class="secondary">Generar desde el título</button>
-<div class="grid"><div><label for="content_type">Tipo de contenido</label><select id="content_type" name="content_type"><option value="DEV_BLOG" selected>Artículo del blog</option><option value="LANDING_CV">Página de presentación o currículum</option></select></div><div><label for="template_id">Plantilla compatible</label><select id="template_id" name="template_id" required></select><p class="help" id="template-help">Puedes reutilizar una plantilla para varios artículos.</p></div></div>
-<details id="presentation-fields" class="advanced"><summary>Presentación pública: autoría, fecha, categoría e imagen</summary><p class="help">Datos de exportación local separados del contrato de metadatos de la plantilla. La fecha editorial se conserva; no es la fecha de importación ni de compilación.</p><label for="public-author">Autora</label><input id="public-author" name="public_author" value="Alessandra Beltrán"><label for="public-description">Resumen</label><textarea id="public-description" name="public_description" rows="3"></textarea><div class="grid"><div><label for="public-date">Fecha editorial</label><input id="public-date" name="public_date" type="date"></div><div><label for="public-categories">Categorías (separadas por comas)</label><input id="public-categories" name="public_categories"></div></div><label for="public-image">Portada local</label><select id="public-image" name="public_image"><option value="">Sin portada</option></select><label for="public-image-alt">Descripción accesible de portada</label><input id="public-image-alt" name="public_image_alt"></details>
-<h2>Metadatos</h2><p class="help">Los campos dependen de la plantilla. Puedes dejarlos pendientes mientras el documento sea un borrador.</p>
+<div data-presentation-section><label for="public-description">Resumen breve</label><textarea id="public-description" name="public_description" class="publication-field" rows="3" aria-describedby="description-help"></textarea><p id="description-help" class="help">Una o dos frases para presentar tu artículo.</p></div>
+<section class="writing-section" aria-labelledby="article-content-title">
+<h2 id="article-content-title">Contenido del artículo</h2><p class="help">Escribe aquí. Añade las partes que necesites y usa Subir o Bajar para ordenarlas.</p>
+<div id="blocks"></div><div class="actions add-content" aria-label="Añadir contenido"><button type="button" id="add-block" class="secondary">Añadir párrafo</button><button type="button" id="add-heading" class="secondary">Añadir encabezado</button><button type="button" id="add-code" class="secondary">Añadir código</button></div>
+</section>
+<section id="presentation-fields" class="writing-section" data-presentation-section aria-labelledby="cover-heading"><h2 id="cover-heading">Portada</h2><input type="hidden" name="public_image" id="public-image"><div id="cover-actions" class="actions"></div><img id="cover-preview" class="cover-preview" alt="" hidden><p id="cover-status" class="help" role="status"></p><label for="public-image-alt">Descripción accesible de la imagen</label><input id="public-image-alt" name="public_image_alt" class="publication-field" aria-describedby="image-help"><p class="help" id="image-help">Describe lo que aparece en la portada.</p></section>
+<section id="categories-section" class="writing-section" data-presentation-section><h2>Categorías</h2><div id="category-options" class="category-options" role="group" aria-label="Categorías del artículo"></div><p class="help">Puedes seleccionar más de una.</p></section>
+<details id="publication-details" class="advanced"><summary>Detalles de la publicación</summary><div class="grid" data-presentation-section><div><label for="public-author">Autora</label><input id="public-author" name="public_author" class="publication-field"></div><div><label for="public-date">Fecha de publicación</label><input id="public-date" name="public_date" type="date" class="publication-field"></div></div>
 <div id="metadata-fields" class="grid"></div>
-<details id="metadata-advanced" class="advanced"><summary>Opciones avanzadas de metadatos</summary><p class="help">Solo para datos técnicos o campos que todavía no tienen un control compatible. Los valores adicionales se conservan al guardar.</p><label class="check"><input type="checkbox" id="metadata-json-mode"> Editar metadatos como JSON</label><label for="metadata_values">Metadatos técnicos (objeto JSON)</label><textarea id="metadata_values" name="metadata_values" rows="4" disabled>{}</textarea></details>
-<h2>Bloques</h2><p class="help">Escribe en los campos y usa las flechas para ordenar los bloques. El código se guarda como texto y no se ejecuta.</p>
-<p class="help">Párrafo es una extensión provisional autorizada, pendiente de confirmación del profesor. Su contenido se trata como texto.</p>
-<div class="editor-split"><div><div id="blocks"></div><button type="button" id="add-block" class="secondary">Añadir bloque</button></div><aside class="preview-panel"><h2>Vista de bloques</h2><p class="help">Previsualización privada del servicio separado. No reproduce el renderizado de Quarto. Guarda una vez el borrador para activarla.</p><button type="button" id="preview-start" class="secondary">Activar previsualización</button><p id="preview-status" role="status" aria-live="polite"></p><iframe id="preview-frame" title="Previsualización privada de los bloques" sandbox="" referrerpolicy="no-referrer"></iframe></aside></div>
+</details>
+<details id="article-settings" class="advanced"><summary>Configuración del artículo</summary>
+<label for="slug">Dirección del artículo (slug)</label><input id="slug" name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required aria-describedby="slug-help"><p class="help" id="slug-help">Se propone desde el título. Usa minúsculas, números y guiones.</p>
+<button type="button" id="generate-slug" class="secondary">Generar desde el título</button>
+<div class="grid"><div><label for="content_type">Tipo de documento</label><select id="content_type" name="content_type"><option value="DEV_BLOG" selected>Artículo del blog</option><option value="LANDING_CV">Página de presentación o currículum</option></select></div><div><label for="template_id">Plantilla</label><select id="template_id" name="template_id" required aria-describedby="template-help"></select><p class="help" id="template-help">Cargando plantillas…</p></div></div>
+</details>
+
 </fieldset>
-<div class="actions"><button id="save-document" type="submit" disabled>Guardar borrador</button><a class="button secondary" href="/admin/documents">Volver a documentos</a></div>
+{% if not document_id %}<p class="help">Guarda el borrador para habilitar la publicación.</p>{% endif %}
+<p id="save-status" role="status" aria-live="polite"></p><div class="actions writing-actions"><button id="save-document" type="submit" disabled>Guardar borrador</button><span id="editor-actions" class="inline-actions">{% if not document_id %}<button type="button" disabled>Publicar</button>{% endif %}</span><a class="button secondary" href="/admin/documents">Volver a artículos</a></div>
 </form>
-<section class="card"><h2>Estado editorial y acciones</h2><div id="editor-actions" class="actions"></div><div id="review-details"></div><div id="metrics-controls" class="actions"><label>Desde <input id="metrics-from" type="date"></label><label>Hasta <input id="metrics-to" type="date"></label><button id="metrics-load" type="button" class="secondary">Consultar métricas</button></div><p id="metrics-result" role="status"></p></section>
+<section class="card editor-tool" id="preview-tool" hidden><button type="button" id="preview-start" class="secondary">Vista previa</button><p class="help">Revisa la versión guardada antes de publicar. Abrirla no publica el artículo.</p></section>
+<dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title"><div class="dialog-heading"><h2 id="preview-title">Vista previa</h2><button type="button" id="preview-back" class="secondary">Volver al editor</button></div><p>Vista previa del contenido. El diseño final puede variar.</p><p id="preview-status" role="status" aria-live="polite"></p><div class="actions"><button id="preview-retry" type="button" class="secondary" hidden>Reintentar</button><a id="preview-login" class="button" href="/admin/login" hidden>Volver a iniciar sesión</a></div><iframe id="preview-frame" title="Previsualización privada del contenido guardado" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe></dialog>
+<details class="card editor-tool" id="review-tool" hidden><summary>Revisión y publicación</summary><div id="review-actions" class="actions"></div><div id="review-details"></div><div id="archive-actions" class="actions"></div><p><a href="/admin/builds">Estado de publicación</a></p></details>
+<details class="card editor-tool" id="metrics-section" hidden><summary>Métricas de la publicación</summary><div id="metrics-controls" class="actions"><label>Desde <input id="metrics-from" type="date"></label><label>Hasta <input id="metrics-to" type="date"></label><button id="metrics-load" type="button" class="secondary">Consultar métricas</button></div><p id="metrics-result" role="status"></p></details>
 {% elif view == 'builds' %}
 <h1>Compilaciones locales</h1><p>El estado editorial es independiente de la compilación. El despliegue no está solicitado. El último artefacto correcto se conserva aunque falle el siguiente.</p><p>Para abrirlo, inicia el servidor de artefactos y visita <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">la salida local</a>.</p><button id="refresh-builds" type="button" class="secondary">Actualizar trabajos</button><div id="builds" class="grid"></div><div id="service-status" class="notice"></div>
 {% elif view == 'templates' %}
@@ -66,9 +78,7 @@
 <label for="target-type">Tipo de destino (inmutable)</label><select id="target-type" name="target_type"><option>DEV_BLOG</option><option>LANDING_CV</option></select>
 <label class="check"><input type="checkbox" id="default" name="is_default"> Usar como predeterminada</label>
 <label class="check"><input type="checkbox" id="allow-edit" name="allow_published_edit"> Permitir edición después de publicar (inmutable)</label>
-<label for="contract">Contrato de metadatos (lista JSON no vacía)</label><textarea id="contract" name="metadata_contract" rows="6">[{"field_key":"reading_time","expected_type":"INT","is_required":false}]</textarea>
-<p class="help">INT es el tipo visible en el PDF. Los demás tipos requieren una versión completa del diccionario.</p>
-<label for="layout">Estructura del diseño (objeto JSON)</label><textarea id="layout" name="layout_structure" rows="4">{"regions":["header","main_canvas","footer"]}</textarea>
+<h3>Campos de publicación</h3><div id="template-rules"></div><button type="button" id="add-rule" class="secondary">Añadir campo numérico</button><p class="help">Solo se admite número entero (INT), definido en el contrato. Otros tipos no están soportados.</p><p>Diseño: se conserva la estructura existente. La composición visual personalizada todavía no está implementada.</p>
 <div class="actions"><button type="submit">Guardar plantilla</button><button type="button" id="reset-template" class="secondary">Nueva plantilla</button></div>
 </form>
 {% endif %}

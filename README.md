@@ -31,6 +31,8 @@ Sustituye TU_USUARIO. Solicita y confirma una contraseña de al menos 12 caracte
 
 Ejecuta cada proceso en su propia terminal, desde la raíz:
 
+Si la API ya estaba abierta antes de actualizar estos archivos, **detén esa terminal con Ctrl+C y vuelve a iniciarla**. El proceso en el puerto 8000 puede conservar rutas Python anteriores aunque sirva HTML y JavaScript nuevos. No se soluciona borrando la caché. El editor detecta esta combinación y muestra Reintentar; nunca permite guardar un formulario vacío. Reinicia también el trabajador si estaba abierto, para que cargue los cambios de exportación. No se requiere migrar ni importar de nuevo la base.
+
 ```powershell
 # API y panel
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
@@ -42,10 +44,18 @@ Ejecuta cada proceso en su propia terminal, desde la raíz:
 
 Para procesar un único trabajo utiliza `python -m backend.worker --once` con el Python de .venv.
 
+Para desarrollo puedes iniciar la API con recarga de archivos Python:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend
+```
+
+Usa un solo proceso de API en el puerto 8000. Tras reiniciarlo, vuelve a abrir el artículo o pulsa Reintentar.
+
 - Login: http://127.0.0.1:8000/admin/login
 - Panel: http://127.0.0.1:8000/admin/
-- Documentos: http://127.0.0.1:8000/admin/documents
-- Compilaciones: http://127.0.0.1:8000/admin/builds
+- Artículos: http://127.0.0.1:8000/admin/documents
+- Estado de publicación: http://127.0.0.1:8000/admin/builds
 - Swagger privado: http://127.0.0.1:8000/admin/docs
 - OpenAPI privado: http://127.0.0.1:8000/admin/openapi.json
 - Salida Quarto local: http://127.0.0.1:8765/
@@ -56,17 +66,23 @@ Swagger requiere login y utiliza su CDN visual estándar. El JSON OpenAPI es loc
 
 ## Escribir, publicar y archivar
 
-1. En Documentos, pulsa Crear borrador. DEV_BLOG aparece como Artículo del blog y selecciona una plantilla compatible reutilizable.
-2. Escribe el título y revisa el slug automático. La edición manual detiene la propuesta; Generar desde el título la reactiva. Un slug guardado no cambia al editar el título.
-3. Añade encabezados, párrafos y código con sus controles normales. Los metadatos se generan desde la plantilla. Completa autoría, resumen, fecha editorial, categorías y portada en Presentación pública. No necesitas JSON.
-4. Guarda y vuelve a abrir para continuar. El código se conserva como texto; no se ejecuta. Las opciones técnicas quedan plegadas en Avanzadas.
-5. Publica la versión guardada. Si hay cambios sin guardar, el editor pide guardarlos primero. Puedes publicar desde BORRADOR o EN_REVISION; no es obligatorio usar el agente. Si hay observaciones recibidas, debes confirmar expresamente que deseas publicar con ellas.
-6. El estado pasa a PUBLICADO y la plantilla queda congelada. El trabajo queda QUEUED hasta que el trabajador compile. Un PUBLICADO con allow_published_edit=false no se puede editar. Una landing editable conserva PUBLICADO y genera otra compilación al guardar.
-7. Archivar es terminal: conserva el registro y encola una salida que lo excluye. No modifica docs/ ni el sitio desplegado. No uses tus artículos reales para probar el archivado.
+1. En Artículos pulsa Crear borrador; Mi presentación mantiene las secciones LANDING_CV separadas. Elige una plantilla compatible.
+2. Escribe título y resumen. Cada bloque de texto tiene editor visual con negrita, cursiva, encabezados, listas, enlaces y tablas. Añade bloques de encabezado o código con los botones y ordénalos con Subir/Bajar. El código se muestra como texto y no se ejecuta.
+3. Usa Elegir imagen en la barra del contenido. En Portada hay botones separados: Subir imagen abre el selector de tu computadora; Elegir de la biblioteca muestra miniaturas. El archivo subido se guarda en el servidor. Escribe una descripción accesible y pulsa Usar imagen. Puedes cambiar la selección o usar Quitar portada mientras el documento sea editable. Un fallo de carga conserva la selección anterior.
+4. Marca una o varias categorías: Bases de datos, Desarrollo web, Diseño de interfaces o Herramientas de desarrollo. Estas opciones se leen de los artículos Quarto existentes; el backend elimina duplicados por espacios o mayúsculas. Guarda y reabre para comprobar texto, portada y selecciones. Al salir con cambios sin guardar se solicita confirmación.
+5. Usa Vista previa con el servicio separado configurado. Publicar utiliza la versión guardada y fija la plantilla. Abre Estado de publicación, espera a Compilado localmente y visita http://127.0.0.1:8765/blog/ o http://127.0.0.1:8765/posts/TU-SLUG/. El trabajador y el servidor de artefactos deben estar activos. Esto no publica en internet.
+6. Las publicaciones inmutables y los archivados se abren como Consultar artículo, con contenido, portada y categorías, sin formulario de escritura. Los importados ofrecen lectura visual aproximada, sin convertir ni sobrescribir su fuente original. El Quarto compilado conserva el diseño definitivo. Si una carga falla, se oculta el formulario, se bloquea el guardado y aparece Reintentar.
+7. Archivar es terminal y excluye el registro del siguiente artefacto. Prueba con datos temporales; no archives artículos reales para ensayar.
 
 Estado editorial, compilación y despliegue son independientes. En esta etapa el despliegue siempre es NOT_REQUESTED. Los trabajos fallidos permiten reintentar hasta tres intentos con la misma instantánea, sin duplicar trabajos por repetir una solicitud.
 
-**PARAGRAPH es una extensión provisional autorizada**, con payload `{text: string}`, no un dato recuperado del PDF truncado. Normaliza saltos CRLF/CR a LF y trata el contenido como texto, sin HTML activo. No se inventan otros enumeradores ni un nivel de encabezado.
+Recorrido de entrega: **iniciar API, trabajador y servidor de artefactos → entrar en `/admin/login` → crear artículo → redactar → elegir imagen y categorías → guardar → publicar → esperar la compilación → abrir el blog local**. No hay edición de JSON; estilos y datos no visibles se conservan. Plantillas permite ajustar campos enteros y obligatoriedad, conservando su diseño existente; la composición personalizada no está implementada.
+
+El editor usa TinyMCE Community 8.10.1 local en modalidad GPL, sin cuentas ni claves, por su serialización de formato y tablas. Se conservan avisos de licencia en `backend/admin_assets/vendor/`. La lectura importada usa markdown-it y DOMPurify locales. La carga valida formato real JPEG/PNG/WebP, 8 MiB y 25 megapíxeles; las nuevas imágenes permanecen privadas junto a SQLite, en `var/media/` por defecto. Incluye esta carpeta en tus respaldos.
+
+`RICH_TEXT` y los endpoints de medios son extensiones locales documentadas, no requisitos atribuidos al profesor. El servidor sanea etiquetas, enlaces e imágenes con nh3; el exportador vuelve a sanear y copia solo medios usados por publicaciones. Quitar una referencia no borra archivos compartidos. Las rutas relativas funcionan también en `/blog-personal/`. No hay despliegue.
+
+Detalles, archivos modificados, política de saneamiento y pendientes: [editor-visual.md](internal/editor-visual.md) y [resumen.md](resumen.md).
 
 ## Importación conservadora
 
@@ -87,17 +103,91 @@ published_at representa la fecha editorial original a medianoche UTC como conven
 
 Para recuperar una copia: detén API y trabajadores, conserva la base actual, copia el backup a otro nombre privado como var/recuperada.sqlite3 y configura CMS_DATABASE con esa ruta. No sobrescribas ni borres la base actual. Una copia anterior a la importación recupera el estado previo; reiniciar aplica únicamente inicialización aditiva.
 
-## Previsualización privada
+## Vista previa privada: servicio real
 
-Configura en .env CMS_PREVIEW_URL=http://127.0.0.1:8001/render y CMS_PREVIEW_TOKEN con un token aleatorio propio, compartido por ambos procesos. Reinicia la API después de cambiar configuración.
+La API y el servicio de esta revisión ya quedaron iniciados en 8000 y 8001. Se creó la configuración privada que faltaba en `.env`, sin imprimir la clave ni cambiar datos editoriales. No inicies otra copia en esos puertos. Los registros están en `var/api-*.log` y `var/preview-*.log`; `var/preview-processes.json` identifica los lanzadores de esta sesión.
+
+Antes no había dirección/token configurados ni servicio en 8001. El envío solo incluía bloques, omitía la portada y podía conservar una vista antigua después de un error. La biblioteca colocaba la acción en cada miniatura. Se comprobó leyendo rutas y protocolo, consultando procesos/configuración sin revelar secretos y probando después API, WebSocket y servicio real con datos temporales. Ahora hay portada, versión guardada explícita, errores recuperables y una selección de imagen separada de su aplicación al artículo.
+
+**Qué muestra:** título, resumen, portada y bloques guardados, con formato, listas, enlaces, tablas, imágenes y código como texto. La interfaz indica: «Vista previa del contenido. El diseño final puede variar». Es el servicio separado de bloques; no es una página compilada por Quarto. No ejecuta código, publica, archiva ni cambia el estado.
+
+**Qué versión:** la versión guardada del documento seleccionado. Si es nuevo o tiene cambios pendientes, aparece «Guarda el borrador para actualizar la vista previa» y se retira cualquier vista anterior. Guarda y vuelve a pulsar Vista previa. Volver al editor o Escape cierra el diálogo, devuelve el foco y conserva contenido y formato.
+
+El WebSocket contractual conserva sesión, origen, CSRF, secuencia y heartbeat. La presentación guardada se añade al envío al servicio como extensión local. El servicio no accede a SQLite ni almacena borradores. Las imágenes usan rutas administrativas autenticadas y el iframe conserva sandbox sin scripts y CSP restrictiva.
+
+### Configuración sin mostrar secretos
+
+API y servicio deben compartir `CMS_PREVIEW_TOKEN`; `CMS_PREVIEW_URL` debe terminar en `/render`. La clave es propia del CMS local y no requiere cuentas externas. `.env` está excluido de Git y Quarto; nunca lo copies a assets/ o docs/.
+
+Para preparar otra instalación sin sobrescribir valores existentes, este comando guarda una clave privada sin imprimirla:
 
 ```powershell
+.\.venv\Scripts\python.exe -c "from dotenv import dotenv_values,set_key; from secrets import token_urlsafe; p='.env'; v=dotenv_values(p); set_key(p,'CMS_PREVIEW_URL',v.get('CMS_PREVIEW_URL') or 'http://127.0.0.1:8001/render'); set_key(p,'CMS_PREVIEW_TOKEN',v.get('CMS_PREVIEW_TOKEN') or token_urlsafe(48))"
+```
+
+Después de cambiar configuración o Python, reinicia los procesos afectados. Para detener únicamente la API y la vista de este proyecto que se iniciaron en segundo plano, ejecuta desde la raíz:
+
+```powershell
+$cmsPython = Join-Path (Get-Location).Path '.venv\Scripts\python.exe'
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($cmsPython) -and $_.CommandLine.Trim() -match '-m uvicorn backend\.(main|preview_service):app --host 127\.0\.0\.1 --port (8000|8001)$' } | Sort-Object ProcessId -Descending | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+```
+
+El filtro exige el ejecutable del proyecto y sus módulos de API/vista. No detiene el trabajador, artefactos u otras aplicaciones. Si los arrancaste en terminales propias, usa Ctrl+C en esas terminales.
+
+### Arranque: una terminal por proceso
+
+Desde la raíz y conservando `.env`:
+
+```powershell
+# Terminal 1: API y panel
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+# Terminal 2: servicio real separado de vista previa
 .\.venv\Scripts\python.exe -m uvicorn backend.preview_service:app --host 127.0.0.1 --port 8001
 ```
 
-Abre un borrador ya guardado y activa la previsualización. El editor sincroniza por WebSocket con autenticación, origen, CSRF, secuencia y heartbeat de 30 segundos. Reconecta sin vaciar los campos. El iframe usa sandbox y CSP restrictiva.
+```powershell
+# Terminal 3: compilar después de publicar
+.\.venv\Scripts\python.exe -m backend.worker
+```
 
-**Es una vista de bloques, no el renderizado exacto de Quarto.** El servicio separado no almacena borradores. La salida real de Quarto se consulta mediante el servidor de artefactos tras compilar una publicación. Sin configuración, el panel muestra el aviso correspondiente.
+```powershell
+# Terminal 4: consultar la última salida Quarto correcta
+.\.venv\Scripts\python.exe -m backend.artifacts --port 8765
+```
+
+El trabajador y el servidor de artefactos que ya estaban abiertos no se reiniciaron. Solo inicia esos dos comandos si no están funcionando.
+
+### Uso y recuperación
+
+Entrar en http://127.0.0.1:8000/admin/login → Crear borrador → escribir → elegir imagen y descripción → Guardar → Vista previa → Volver al editor → Publicar mediante su botón y confirmación. Después esperar Compilado localmente y abrir http://127.0.0.1:8765/blog/. Esto no cambia GitHub Pages.
+
+La biblioteca tiene miniaturas uniformes con nombre, selección marcada, vista ampliada y un solo botón Usar imagen seleccionada. Subir imagen abre el selector del equipo. Cancelar/Escape no aplica una selección. Admite Tab, flechas, Inicio/Fin y Enter/Espacio; devuelve el foco al cerrar.
+
+- Sin configuración: preparar las variables anteriores, reiniciar la API e iniciar el servicio.
+- Servicio detenido o lento: iniciar su terminal y pulsar Reintentar. Se retira la vista anterior; el editor se conserva.
+- Token diferente: comprobar que ambos procesos leen el mismo `.env`; no pegar claves en el panel.
+- Conexión interrumpida: se intenta reconectar y también hay Reintentar.
+- Sesión vencida: se retira el contenido y aparece Volver a iniciar sesión.
+- Documento ausente, no autorizado o versión antigua: se informa del problema sin anunciar éxito ni cambiar el estado.
+
+Los **artículos DEV_BLOG publicados son de consulta**, incluso si una plantilla anterior marcaba permiso de edición. No se cambia la plantilla congelada ni se crean copias. Mi presentación conserva la edición que permita su plantilla LANDING_CV. La API impone ambas reglas.
+
+### Verificación de esta revisión
+
+**78 pruebas aprobadas**, una advertencia preexistente de Starlette/httpx. Chrome comprobó el servicio real a través de HTTP/WebSocket, portada e imagen privada, formatos/orden, guardar y actualizar, vuelta sin pérdida, caída/recuperación del servicio, reconexión, sesión vencida y biblioteca con teclado a 1440/375/320 px. La pasada completa incluyó publicación temporal y Quarto aislado; `--ui-only` repitió los controles sin volver a compilar. No hubo excepciones JavaScript.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py
+.\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py --ui-only
+```
+
+Archivos de esta revisión: `live_preview.py`, `preview_service.py`, `services.py`, `admin.py`, JS/CSS y vista del panel; regresiones en `tests/test_preview_repair.py`, `browser_smoke.py`, `test_cms.py`, `test_integration.py` y `test_visual_media.py`. Se reutilizan las bibliotecas existentes. El detalle, estado de Git y pendientes están al principio de `resumen.md`.
+
+No hay cambios en publicaciones reales, fuentes, `docs/` o GitHub Pages. El diseño exacto de Quarto, el despliegue, proveedores reales de revisión/métricas y las mejoras históricas de concurrencia siguen fuera de este alcance; la vista previa local descrita sí quedó funcionando.
 
 ## Revisión externa y doble de prueba
 

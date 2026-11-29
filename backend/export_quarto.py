@@ -9,6 +9,7 @@ import shutil
 import yaml
 
 from .config import ROOT
+from .rich_content import Images
 from .import_content import HOME_PATTERNS
 
 
@@ -29,6 +30,9 @@ def render_blocks(blocks):
         elif kind=="PARAGRAPH":
             for paragraph in payload["text"].replace("\r\n","\n").split("\n\n"):
                 if paragraph:fragments.append("<p>"+html.escape(paragraph).replace("\n","<br>\n")+"</p>")
+        elif kind=="RICH_TEXT":
+            from .rich_content import sanitize
+            fragments.append(sanitize(payload["html"]))
         elif kind=="CODE":
             language=re.sub(r"[^a-zA-Z0-9_+-]","",str(payload.get("language","")))
             fragments.append('<pre><code class="language-'+language+'">'+html.escape(str(payload.get("code","")))+"</code></pre>")
@@ -37,27 +41,71 @@ def render_blocks(blocks):
 
 
 def article_source(doc, profile):
+    from .categories import normalize
+    profile = {**profile, 'categories': normalize(profile.get('categories', []))}
     # JSON strings are also valid YAML. No editorial value can inject YAML keys.
     values={"title":html.escape(doc["title"]),"author":html.escape(profile["author"]),"date":profile["date"],"description":html.escape(profile["description"]),"categories":[html.escape(c) for c in profile["categories"]],"date-format":"D [de] MMMM [de] YYYY"}
     if profile.get("image"):
         values.update(image=profile["image"],**{"image-alt":html.escape(profile.get("image_alt",""))})
     header="---\n"+"\n".join(f"{key}: {json.dumps(value,ensure_ascii=False)}" for key,value in values.items())+"\n---\n\n"
     body=render_blocks(doc["canvas_blocks"])
-    if profile.get("image"):body=f'<img class="article-cover" src="{html.escape(profile["image"],quote=True)}" alt="{html.escape(profile.get("image_alt",""),quote=True)}">\n'+body
+    if profile.get("image") and profile["image"] not in Images(body).paths:body=f'<img class="article-cover" src="{html.escape(profile["image"],quote=True)}" alt="{html.escape(profile.get("image_alt",""),quote=True)}">\n'+body
     body+='\n<a class="back-to-blog" href="../../blog/index.qmd">← Volver al blog</a>'
     # A fence longer than any run in editorial text cannot be closed by that text.
     fence="`"*(max([len(m[0]) for m in re.finditer(r"`+",body)]+[2])+1)
     return header+fence+"{=html}\n"+body+"\n"+fence+"\n"
 
 
-def export(snapshot, destination, root=ROOT):
+LANDING_SITES = {"site-portafolio": "portafolio", "site-producto": "producto"}
+
+
+def landing_card(entry, folder, destination, media_root, root):
+    from .media import media_file
+    doc, profile = entry["document"], entry["presentation"]
+    body = render_blocks(doc["canvas_blocks"])
+    image = profile.get("image", "")
+    resources = Images(body).paths | ({image} if image else set())
+    for resource in resources:
+        if resource.startswith("/media/"):
+            file = media_file(media_root or root / "var/media", resource.removeprefix("/media/"))
+            target = destination / folder / "media" / file.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, target)
+        elif resource.startswith("/assets/images/"):
+            file = (root / resource.lstrip("/")).resolve()
+            if not file.is_relative_to((root / "assets/images").resolve()) or not file.is_file():
+                raise ValueError("Imagen de landing no permitida")
+            target = destination / folder / "assets" / "images" / file.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, target)
+    body = body.replace('src="/media/', 'src="media/').replace('src="/assets/images/', 'src="assets/images/')
+    cover = ""
+    if image:
+        src = image.removeprefix("/")
+        if src.startswith(("media/", "assets/images/")):
+            cover = f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(profile.get("image_alt", ""), quote=True)}">'
+    return (f'<article class="cms-managed-project cms-update"><h3>{html.escape(doc["title"])}</h3>'
+            f'{cover}<div class="cms-copy">{body}</div></article>')
+
+
+def export(snapshot, destination, root=ROOT, media_root=None):
     destination=Path(destination).resolve()
     if destination.exists():raise ValueError("La exportación requiere un directorio nuevo; no se sobrescribe ningún proyecto")
     if destination==root.resolve() or destination.is_relative_to((root/"docs").resolve()) or destination.is_relative_to((root/"_site").resolve()):raise ValueError("Destino público original prohibido")
     destination.mkdir(parents=True)
+    from .rich_content import Images
+    from .media import media_file
+    for entry in snapshot["entries"]:
+        paths = Images(render_blocks(entry["document"]["canvas_blocks"])).paths | {entry["presentation"].get("image", "")}
+        for resource in paths:
+            if resource.startswith("/media/"):
+                file = media_file(media_root or root / "var/media", resource.removeprefix("/media/"))
+                target = destination / "media" / file.name
+                target.parent.mkdir(exist_ok=True)
+                shutil.copyfile(file, target)
     managed=set(snapshot["managed_paths"])
     files=[root/"index.qmd",root/"blog/index.qmd",root/"styles.scss",root/".nojekyll"]
-    for folder in ["assets","templates","proyectos","posts"]:
+    for folder in ["assets","templates","proyectos","posts", "portafolio", "producto"]:
         files.extend(p for p in (root/folder).rglob("*") if p.is_file())
     for file in files:
         relative=file.relative_to(root).as_posix()
@@ -69,12 +117,28 @@ def export(snapshot, destination, root=ROOT):
     config=yaml.safe_load((root/"_quarto.yml").read_text(encoding="utf-8"))
     config["project"]["output-dir"]="_site"
     config["project"]["render"].append("paginas/**/*.qmd")
+    config["project"].setdefault("resources", []).extend(["media/**", "portafolio/**", "producto/**"])
     config["execute"]={"enabled":False}
     (destination/"_quarto.yml").write_text(yaml.safe_dump(config,allow_unicode=True,sort_keys=False),encoding="utf-8")
     home=(destination/"index.qmd").read_text(encoding="utf-8")
+    landing_entries = {site: [] for site in LANDING_SITES}
+    for entry in snapshot["entries"]:
+        doc = entry["document"]
+        site = doc.get("site_id")
+        if site in landing_entries and doc["status"] == "PUBLICADO" and doc.get("frozen_template"):
+            landing_entries[site].append(landing_card(entry, LANDING_SITES[site], destination, media_root, root))
+    for site, folder in LANDING_SITES.items():
+        page = destination / folder / "index.html"
+        source = page.read_text(encoding="utf-8")
+        marker = f'<div data-cms-managed-content="{site}"></div>'
+        if source.count(marker) != 1:
+            raise ValueError(f"No se encontró el punto de contenido CMS en {folder}/index.html")
+        page.write_text(source.replace(marker, "".join(landing_entries[site])), encoding="utf-8")
     for entry in snapshot["entries"]:
         doc,profile=entry["document"],entry["presentation"]
         if doc["status"]!="PUBLICADO" or not doc.get("frozen_template"):raise ValueError("La instantánea contiene un documento no publicable")
+        if doc.get("site_id") in LANDING_SITES:
+            continue
         if profile.get("binding"):
             pattern=HOME_PATTERNS.get(profile["binding"])
             if not pattern or len(doc["canvas_blocks"])!=1 or doc["canvas_blocks"][0]["block_type"]!="PARAGRAPH":raise ValueError("Vinculación de inicio inválida")
@@ -88,7 +152,10 @@ def export(snapshot, destination, root=ROOT):
             source=original["original"]
             if hashlib.sha256(source.encode()).hexdigest()!=original["digest"]:raise ValueError("Fuente importada con huella inválida")
             if doc["frozen_template"]["allow_published_edit"]:raise ValueError("Una fuente importada original debe permanecer inmutable")
-        else:source=article_source(doc,profile)
+        else:
+            source=article_source(doc,profile)
+            source=re.sub(r'(src=")/(media|assets)/', r'\g<1>../../\2/', source)
+            source=source.replace('image: "/media/', 'image: "../../media/').replace('image: "/assets/', 'image: "../../assets/')
         target=destination/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(source.encode("utf-8"))
     (destination/"index.qmd").write_text(home,encoding="utf-8")
     return destination

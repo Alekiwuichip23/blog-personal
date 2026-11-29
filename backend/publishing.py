@@ -2,16 +2,20 @@
 from datetime import date
 import hashlib
 import json
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from .config import ROOT
 from .db import identifier, now
 from .services import Problem, load
 
 
-def image_path(value):
+def image_path(value, media_root=None):
     if not value:
         return ""
+    if value.startswith("/media/"):
+        from .media import media_file
+        media_file(media_root or ROOT / "var/media", value.removeprefix("/media/"))
+        return value
     path = PurePosixPath(value.lstrip("/"))
     if "\\" in value or ".." in path.parts or not str(path).startswith("assets/images/"):
         raise Problem(422, "INVALID_IMAGE", "Selecciona una imagen local de assets/images/.")
@@ -34,7 +38,9 @@ def store_presentation(db, doc, values):
     if not db.execute("SELECT 1 FROM presentations WHERE document_id=?", (doc["document_id"],)).fetchone() and (ROOT / current["path"]).exists():
         raise Problem(409, "PUBLIC_ROUTE_CONFLICT", "La ruta pertenece a una fuente existente; utiliza la importación o elige otro slug.")
     data = {**current, **values}
-    data["image"] = image_path(data.get("image", ""))
+    from .categories import normalize
+    data['categories'] = normalize(data.get('categories', []))
+    data["image"] = image_path(data.get("image", ""), Path(db.execute("PRAGMA database_list").fetchone()[2]).parent / "media")
     db.execute("INSERT INTO presentations VALUES(?,?,?) ON CONFLICT(document_id) DO UPDATE SET data=excluded.data", (doc["document_id"], current["path"], json.dumps(data)))
     return data
 

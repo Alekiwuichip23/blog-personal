@@ -4,11 +4,12 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import admin, api
 from .auth import Auth
-from .config import Settings
+from .config import ROOT, Settings
 from .db import Database
 from .services import CMS, Problem
 
@@ -35,7 +36,7 @@ def create_app(settings=None):
             total = bytearray()
             async for chunk in request.stream():
                 total.extend(chunk)
-                if len(total) > 262144:
+                if len(total) > (8 * 1024 * 1024 + 65536 if request.url.path == "/api/v1/media" else 262144):
                     return JSONResponse({"detail": {"code": "BODY_TOO_LARGE", "message": "Límite local: 256 KiB por solicitud."}}, status_code=413)
             request._body = bytes(total)
         response = await call_next(request)
@@ -58,12 +59,18 @@ def create_app(settings=None):
     async def validation(request: Request, error: RequestValidationError):
         return JSONResponse({"detail": [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in error.errors()]}, status_code=422)
 
+    from .media import router as media_router
+    app.include_router(media_router)
     app.include_router(api.router)
+    app.mount("/portafolio", StaticFiles(directory=str(ROOT / "portafolio"), html=True, check_dir=False), name="public-portfolio")
+    app.mount("/producto", StaticFiles(directory=str(ROOT / "producto"), html=True, check_dir=False), name="public-product")
+    app.mount("/admin/assets/react", StaticFiles(directory=str(admin.ROOT / "admin_assets/react"), check_dir=False), name="admin-react-assets")
     app.include_router(admin.router)
     from .integrations import router as integration_router
     app.include_router(integration_router)
     from .live_preview import router as preview_router
     app.include_router(preview_router)
+    app.mount("/", StaticFiles(directory=str(ROOT / "docs"), html=True, check_dir=False), name="public-quarto")
     return app
 
 

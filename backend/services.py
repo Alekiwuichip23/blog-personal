@@ -22,15 +22,16 @@ def load(db, table, key):
 
 
 def save_template(db, item):
-    db.execute("UPDATE templates SET name=?,is_default=?,data=? WHERE id=?", (item["name"], int(item["is_default"]), json.dumps(item), item["template_id"]))
+    db.execute("UPDATE templates SET name=?,site_id=?,is_default=?,data=? WHERE id=?", (item["name"], item.get("site_id", "site-blog"), int(item["is_default"]), json.dumps(item), item["template_id"]))
 
 
 def save_document(db, item):
-    db.execute("UPDATE documents SET slug=?,status=?,template_id=?,data=? WHERE id=?", (item["slug"], item["status"], item["template_id"], json.dumps(item), item["document_id"]))
+    db.execute("UPDATE documents SET slug=?,site_id=?,status=?,template_id=?,data=? WHERE id=?", (item["slug"], item.get("site_id", "site-blog"), item["status"], item["template_id"], json.dumps(item), item["document_id"]))
 
 
 def promote(db, key):
-    for row in db.execute("SELECT data FROM templates WHERE is_default=1").fetchall():
+    template = load(db, "templates", key)
+    for row in db.execute("SELECT data FROM templates WHERE is_default=1 AND site_id=?", (template.get("site_id", "site-blog"),)).fetchall():
         item = json.loads(row["data"])
         item["is_default"] = False
         save_template(db, item)
@@ -89,16 +90,29 @@ class CMS:
             return load(db, "documents", key)
 
     def create_template(self, db, values):
+        site_id = values.get("site_id", "site-blog")
+        site = db.execute("SELECT site_type FROM sites WHERE id=? AND is_active=1", (site_id,)).fetchone()
+        if site and site["site_type"] != values["target_type"] and site_id == "site-blog":
+            matching_site = db.execute("SELECT id,site_type FROM sites WHERE site_type=? AND is_active=1 ORDER BY id LIMIT 1", (values["target_type"],)).fetchone()
+            if matching_site:
+                site_id, site = matching_site["id"], matching_site
+        if not site:
+            raise Problem(422, "INVALID_SITE", "El sitio no existe o está inactivo.")
+        if site["site_type"] != values["target_type"]:
+            raise Problem(422, "TEMPLATE_SITE_TYPE_MISMATCH", "target_type debe coincidir con el tipo del sitio.")
+        values = {**values, "site_id": site_id}
         item = {**values, "template_id": identifier(), "created_at": now()}
         make_default = item["is_default"]
         item["is_default"] = False
-        db.execute("INSERT INTO templates VALUES(?,?,0,?)", (item["template_id"], item["name"], json.dumps(item)))
+        db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (item["template_id"], item["name"], item.get("site_id", "site-blog"), 0, json.dumps(item)))
         if make_default:
             promote(db, item["template_id"])
         return 201, load(db, "templates", item["template_id"])
 
     def update_template(self, db, key, values):
         item = load(db, "templates", key)
+        if values.get("site_id", item.get("site_id", "site-blog")) != item.get("site_id", "site-blog"):
+            raise Problem(409, "IMMUTABLE_SITE", "El sitio de una plantilla es inmutable.")
         for field in ["target_type", "allow_published_edit"]:
             if field in values and values[field] != item[field]:
                 raise Problem(409, "IMMUTABLE_FIELD", f"{field} es inmutable.")
@@ -112,7 +126,7 @@ class CMS:
 
     def delete_template(self, db, key, fallback):
         item = load(db, "templates", key)
-        remaining = [json.loads(row["data"]) for row in db.execute("SELECT data FROM templates WHERE id!=? ORDER BY id DESC", (key,))]
+        remaining = [json.loads(row["data"]) for row in db.execute("SELECT data FROM templates WHERE id!=? AND site_id=? ORDER BY id DESC", (key, item.get("site_id", "site-blog")))]
         if not remaining:
             raise Problem(409, "LAST_TEMPLATE", "No se puede eliminar la última plantilla.")
         if fallback and not any(t["template_id"] == fallback for t in remaining):
@@ -125,13 +139,15 @@ class CMS:
         if not fallback or item["is_default"]:
             promote(db, replacement["template_id"])
         db.execute("DELETE FROM templates WHERE id=?", (key,))
-        return 200, {"deleted_template_id": key, "reassigned_drafts_count": 0, "active_fallback_template_id": replacement["template_id"]}
+        return 200, {"deleted_template_id": key, "reassigned_drafts_count": 0, "active_fallback_template_id": replacement["template_id"], "site_id": item.get("site_id", "site-blog")}
 
-    def compatible_template(self, db, key, content_type):
+    def compatible_template(self, db, key, content_type, site_id="site-blog"):
         row = db.execute("SELECT data FROM templates WHERE id=?", (key,)).fetchone()
         if not row:
             raise Problem(422, "INVALID_TEMPLATE", "La plantilla no existe.")
         template = json.loads(row["data"])
+        if template.get("site_id", "site-blog") != site_id:
+            raise Problem(422, "TEMPLATE_SITE_MISMATCH", "La plantilla debe pertenecer al mismo sitio que el documento.")
         if template["target_type"] != content_type:
             raise Problem(422, "TEMPLATE_TYPE_MISMATCH", "target_type no coincide con content_type.")
         return template
@@ -151,20 +167,31 @@ class CMS:
         return result
 
     def create_document(self, db, values):
-        self.compatible_template(db, values["template_id"], values["content_type"])
+        requested_site = values.get("site_id", "site-blog")
+        template_row = db.execute("SELECT data FROM templates WHERE id=?", (values["template_id"],)).fetchone()
+        template_site = json.loads(template_row["data"]).get("site_id", "site-blog") if template_row else None
+        if requested_site == "site-blog" and values["content_type"] != "DEV_BLOG" and template_site:
+            requested_site = template_site
+        values = {**values, "site_id": requested_site}
+        site = db.execute("SELECT 1 FROM sites WHERE id=? AND is_active=1", (requested_site,)).fetchone()
+        if not site:
+            raise Problem(422, "INVALID_SITE", "El sitio no existe o está inactivo.")
+        self.compatible_template(db, values["template_id"], values["content_type"], values["site_id"])
         item = {**values, "document_id": identifier(), "status": "BORRADOR", "frozen_template": None,
                 "canvas_blocks": self.blocks(values["canvas_blocks"]), "latest_review": None,
                 "updated_at": now(), "published_at": None}
-        db.execute("INSERT INTO documents VALUES(?,?,?,?,?)", (item["document_id"], item["slug"], item["status"], item["template_id"], json.dumps(item)))
+        db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (item["document_id"], item["slug"], item["site_id"], item["status"], item["template_id"], json.dumps(item)))
         return 201, item
 
     def update_document(self, db, key, values):
         item = load(db, "documents", key)
+        if values.get("site_id", item.get("site_id", "site-blog")) != item.get("site_id", "site-blog"):
+            raise Problem(409, "IMMUTABLE_SITE", "El sitio de un documento es inmutable.")
         if item["status"] == "ARCHIVADO":
             raise Problem(409, "ARCHIVED", "ARCHIVADO es terminal e inmutable.")
         if item["status"] == "PUBLICADO":
-            if not (item.get("frozen_template") or {}).get("allow_published_edit"):
-                raise Problem(409, "PUBLISHED_IMMUTABLE", "La publicación no admite edición.")
+            if item["content_type"] == "DEV_BLOG" or not (item.get("frozen_template") or {}).get("allow_published_edit"):
+                raise Problem(409, "PUBLISHED_IMMUTABLE", "Este artículo ya está publicado y no admite cambios.")
             if values.get("template_id", item["template_id"]) != item["template_id"]:
                 raise Problem(409, "FROZEN_TEMPLATE", "Una publicación conserva su plantilla congelada.")
             self.publication_validation({**item, **values}, item["frozen_template"])
@@ -175,16 +202,16 @@ class CMS:
             validate_binding(db, item)
             save_document(db, item)
             job_id = enqueue(db)
-            return 202, {"document_id": key, "status": "PUBLICADO", "updated_at": item["updated_at"], "recompilation_triggered": True, "job_id": job_id}
+            return 202, {"document_id": key, "status": "PUBLICADO", "updated_at": item["updated_at"], "recompilation_triggered": True, "job_id": job_id, "site_id": item.get("site_id", "site-blog")}
         template_id = values.get("template_id", item["template_id"])
-        self.compatible_template(db, template_id, item["content_type"])
+        self.compatible_template(db, template_id, item["content_type"], item.get("site_id", "site-blog"))
         values = dict(values)
         values["canvas_blocks"] = self.blocks(values["canvas_blocks"], item["canvas_blocks"])
         item.update(values)
         item.update(status="BORRADOR", updated_at=now())
         db.execute("UPDATE review_tasks SET status='STALE' WHERE document_id=? AND status IN ('QUEUED','SENT','FAILED')", (key,))
         save_document(db, item)
-        return 200, {"document_id": key, "status": item["status"], "updated_at": item["updated_at"], "recompilation_triggered": False}
+        return 200, {"document_id": key, "status": item["status"], "updated_at": item["updated_at"], "recompilation_triggered": False, "site_id": item.get("site_id", "site-blog")}
 
     def delete_document(self, db, key):
         item = load(db, "documents", key)
@@ -201,14 +228,14 @@ class CMS:
         save_document(db, item)
         from .publishing import enqueue
         enqueue(db)
-        return 200, {"document_id": key, "status": "ARCHIVADO", "updated_at": item["updated_at"]}
+        return 200, {"document_id": key, "status": "ARCHIVADO", "updated_at": item["updated_at"], "site_id": item.get("site_id", "site-blog")}
 
     def publish_document(self, db, key, override):
         from .publishing import enqueue, validate_binding
         item = load(db, "documents", key)
         if item["status"] not in {"BORRADOR", "EN_REVISION"}:
             raise Problem(409, "INVALID_STATE", "Solo se publica desde BORRADOR o EN_REVISION.")
-        template = self.compatible_template(db, item["template_id"], item["content_type"])
+        template = self.compatible_template(db, item["template_id"], item["content_type"], item.get("site_id", "site-blog"))
         self.publication_validation(item, template)
         validate_binding(db, item)
         if (item.get("latest_review") or {}).get("findings") and not override:
@@ -216,13 +243,14 @@ class CMS:
         item.update(status="PUBLICADO", published_at=now(), updated_at=now(), frozen_template={key: template[key] for key in ["layout_structure", "metadata_contract", "allow_published_edit"]})
         save_document(db, item)
         job_id = enqueue(db)
-        return 202, {"document_id": key, "status": "PUBLICADO", "frozen_template": item["frozen_template"], "published_at": item["published_at"], "job_id": job_id, "compilation": "QUEUED", "deployment": "NOT_REQUESTED"}
+        return 202, {"document_id": key, "status": "PUBLICADO", "frozen_template": item["frozen_template"], "published_at": item["published_at"], "job_id": job_id, "compilation": "QUEUED", "deployment": "NOT_REQUESTED", "site_id": item.get("site_id", "site-blog")}
 
     def submit_review(self, db, key):
         item = load(db, "documents", key)
         if item["status"] != "BORRADOR":
             raise Problem(409, "INVALID_STATE", "La revisión requiere BORRADOR.")
-        if not any(isinstance(b["content_payload"].get("text"), str) and b["content_payload"]["text"].strip() for b in item["canvas_blocks"]):
+        from .rich_content import textual
+        if not any(textual(b) for b in item["canvas_blocks"]):
             raise Problem(422, "TEXT_REQUIRED", "El lienzo necesita contenido textual.")
         if not self.settings or not all([self.settings.agent_url, self.settings.agent_token, self.settings.callback_token]):
             raise Problem(503, "AGENT_UNAVAILABLE", "Agente de revisión no configurado.")
@@ -230,7 +258,7 @@ class CMS:
         save_document(db, item)
         task = identifier()
         db.execute("INSERT INTO review_tasks(id,document_id,revision,snapshot,status,attempts) VALUES(?,?,?,?,'QUEUED',0)", (task, key, item["updated_at"], json.dumps(item)))
-        return 202, {"document_id": key, "status": "EN_REVISION", "latest_review": None, "review_request_id": task}
+        return 202, {"document_id": key, "status": "EN_REVISION", "latest_review": None, "review_request_id": task, "site_id": item.get("site_id", "site-blog")}
 
     def review_report(self, db, key, task_id, values):
         item = load(db, "documents", key)
@@ -250,4 +278,45 @@ class CMS:
                 raise Problem(422, "REQUIRED_METADATA", f"Falta el metadato obligatorio: {field}.")
             if field in values and (rule["expected_type"] != "INT" or type(values[field]) is not int):
                 raise Problem(422, "INVALID_METADATA", f"El metadato {field} no cumple el tipo INT.")
+
+    def sites(self):
+        with self.database.transaction() as db:
+            return [dict(row) | {"is_active": bool(row["is_active"])} for row in db.execute("SELECT * FROM sites ORDER BY created_at,id")]
+
+    def create_site(self, db, values):
+        item = {**values, "id": identifier(), "created_at": now()}
+        db.execute("INSERT INTO sites(id,slug,name,site_type,domain,color,is_active,created_at) VALUES(?,?,?,?,?,?,?,?)", (item["id"], item["slug"], item["name"], item["site_type"], item.get("domain"), item.get("color"), int(item.get("is_active", True)), item["created_at"]))
+        item["is_active"] = bool(item.get("is_active", True))
+        return 201, item
+
+    def dashboard_summary(self, site_id=None, period="7d"):
+        from datetime import date, timedelta
+        days = {"7d": 7, "30d": 30, "90d": 90}[period]
+        start = (date.today() - timedelta(days=days-1)).isoformat()
+        with self.database.transaction() as db:
+            site_params = [site_id] if site_id else []
+            site_where = "WHERE is_active=1" + (" AND id=?" if site_id else "")
+            sites = [dict(row) for row in db.execute(f"SELECT * FROM sites {site_where} ORDER BY created_at,id", site_params)]
+            ids = [site["id"] for site in sites]
+            stats = []
+            for site in sites:
+                row = db.execute("SELECT COALESCE(SUM(views),0) views,COALESCE(SUM(unique_visitors),0) unique_visitors,COALESCE(SUM(avg_dwell_time_sec*views),0) dwell_weight FROM metric_snapshots WHERE site_id=? AND date>=?", (site["id"], start)).fetchone()
+                views, uniques = row["views"], row["unique_visitors"]
+                stats.append({"site_id": site["id"], "name": site["name"], "slug": site["slug"], "color": site["color"], "visits": views, "unique_visitors": uniques, "avg_retention_minutes": round(row["dwell_weight"] / views / 60, 2) if views else 0.0, "proportion_pct": 0.0})
+            total_views = sum(entry["visits"] for entry in stats)
+            for entry in stats:
+                entry["proportion_pct"] = round(entry["visits"] * 100 / total_views, 2) if total_views else 0.0
+            ranking = []
+            if ids:
+                placeholders = ",".join("?" for _ in ids)
+                docs = db.execute(f"SELECT d.id,d.data,d.site_id,COALESCE(SUM(m.views),0) views,COALESCE(SUM(m.avg_dwell_time_sec*m.views),0) dwell FROM documents d LEFT JOIN metric_snapshots m ON m.document_id=d.id AND m.date>=? WHERE d.site_id IN ({placeholders}) GROUP BY d.id", [start, *ids]).fetchall()
+                for row in docs:
+                    doc = json.loads(row["data"])
+                    ranking.append({"document_id": row["id"], "site_id": row["site_id"], "title": doc["title"], "slug": doc["slug"], "views": row["views"], "retention_minutes": round(row["dwell"] / row["views"] / 60, 2) if row["views"] else 0.0})
+                ranking.sort(key=lambda item: item["views"], reverse=True)
+            history = []
+            for site in sites:
+                rows = db.execute("SELECT date,SUM(views) views,SUM(unique_visitors) unique_visitors FROM metric_snapshots WHERE site_id=? AND date>=? GROUP BY date ORDER BY date", (site["id"], start)).fetchall()
+                history.append({"site_id": site["id"], "name": site["name"], "items": [dict(row) for row in rows]})
+            return {"period": period, "totals": {"visits": total_views, "unique_visitors": sum(entry["unique_visitors"] for entry in stats), "avg_retention_minutes": round(sum(entry["avg_retention_minutes"] * entry["visits"] for entry in stats) / total_views, 2) if total_views else 0.0, "sites_count": len(stats)}, "sites": stats, "ranking": ranking, "history": history}
 
