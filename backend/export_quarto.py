@@ -59,9 +59,32 @@ def article_source(doc, profile):
 LANDING_SITES = {"site-portafolio": "portafolio", "site-producto": "producto"}
 
 
-def landing_card(entry, folder, destination=None, media_root=None, root=ROOT):
+def landing_card(entry, folder, destination=None, media_root=None, root=ROOT, visible_headings=()):
     doc, profile = entry["document"], entry["presentation"]
-    body = render_blocks(doc["canvas_blocks"])
+    title = doc["title"].strip()
+    normalized_headings = {re.sub(r"\s+", " ", html.unescape(value)).strip().casefold() for value in visible_headings}
+    body_fragments = []
+    for block in doc["canvas_blocks"]:
+        payload = block.get("content_payload") or {}
+        text = payload.get("text", "")
+        if not text and payload.get("html"):
+            text = re.sub(r"<[^>]+>", " ", html.unescape(str(payload["html"])))
+        if block["block_type"] == "HEADING" or block["block_type"] == "RICH_TEXT":
+            plain_heading = re.sub(r"\s+", " ", str(text)).strip().casefold()
+            if plain_heading in normalized_headings or plain_heading == title.casefold():
+                continue
+        if block["block_type"] == "PARAGRAPH":
+            lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+            unordered = [re.match(r"^[-*+]\s+(.+)$", line) for line in lines]
+            ordered = [re.match(r"^\d+[.)]\s+(.+)$", line) for line in lines]
+            if lines and all(unordered):
+                body_fragments.append("<ul>" + "".join(f"<li>{html.escape(match.group(1))}</li>" for match in unordered) + "</ul>")
+                continue
+            if lines and all(ordered):
+                body_fragments.append("<ol>" + "".join(f"<li>{html.escape(match.group(1))}</li>" for match in ordered) + "</ol>")
+                continue
+        body_fragments.append(render_blocks([block]))
+    body = "\n".join(body_fragments)
     image = profile.get("image", "")
     resources = Images(body).paths | ({image} if image else set())
     if destination is not None:
@@ -89,36 +112,32 @@ def landing_card(entry, folder, destination=None, media_root=None, root=ROOT):
             src = src.replace("/media/", "/published-media/", 1)
         if src.startswith(("media/", "assets/images/", "/media/", "/assets/images/", "/published-media/")):
             cover = f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(profile.get("image_alt", ""), quote=True)}">'
-    return (f'<article class="cms-managed-project cms-update"><h3>{html.escape(doc["title"])}</h3>'
+    heading = "" if title.casefold() in normalized_headings else f'<h2>{html.escape(title)}</h2>'
+    return (f'<article class="cms-managed-project cms-update">{heading}'
             f'{cover}<div class="cms-copy">{body}</div></article>')
 
-
-def inject_landing_content(source, site_id, cards):
-    marker = f'<div data-cms-managed-content="{site_id}"></div>'
-    start = f'<!--CMS-MANAGED-START:{site_id}-->'
-    end = f'<!--CMS-MANAGED-END:{site_id}-->'
-    managed = start + marker + "".join(cards) + end
-    pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
-    if pattern.search(source):
-        return pattern.sub(lambda _: managed, source, count=1)
-    if source.count(marker) != 1:
-        raise ValueError(f"No se encontró el punto de contenido CMS para {site_id}")
-    return source.replace(marker, managed, 1)
 
 
 def render_landing_page(database, site_id, source, media_root=None, root=ROOT, destination=None):
     if site_id not in LANDING_SITES:
         raise ValueError("Sitio de landing no permitido")
-    from .publishing import presentation
-    with database.transaction() as db:
-        rows = db.execute("SELECT data FROM documents WHERE site_id=? AND status='PUBLICADO' ORDER BY id", (site_id,)).fetchall()
-        entries = []
-        for row in rows:
-            doc = json.loads(row["data"])
-            entries.append({"document": doc, "presentation": presentation(db, doc)})
-    cards = [landing_card(entry, LANDING_SITES[site_id], destination=destination, media_root=media_root, root=root) for entry in entries if entry["document"].get("frozen_template")]
-    return inject_landing_content(source, site_id, cards)
-
+    # Public landing pages stay static; CMS cards are not appended.
+    source = re.sub(
+        re.escape(f'<!--CMS-MANAGED-START:{site_id}-->')
+        + r".*?"
+        + re.escape(f'<!--CMS-MANAGED-END:{site_id}-->'),
+        "",
+        source,
+        flags=re.S,
+    )
+    source = source.replace(f'<div data-cms-managed-content="{site_id}"></div>', "")
+    source = re.sub(
+        r'<section class="cms-published-content"\b[^>]*>.*?</section>',
+        "",
+        source,
+        flags=re.S | re.I,
+    )
+    return source
 
 def sync_landing_files(database, site_id=None, root=ROOT, media_root=None):
     """Actualiza solo las copias públicas de las landings en entornos locales."""
@@ -167,19 +186,6 @@ def export(snapshot, destination, root=ROOT, media_root=None):
     config["execute"]={"enabled":False}
     (destination/"_quarto.yml").write_text(yaml.safe_dump(config,allow_unicode=True,sort_keys=False),encoding="utf-8")
     home=(destination/"index.qmd").read_text(encoding="utf-8")
-    landing_entries = {site: [] for site in LANDING_SITES}
-    for entry in snapshot["entries"]:
-        doc = entry["document"]
-        site = doc.get("site_id")
-        if site in landing_entries and doc["status"] == "PUBLICADO" and doc.get("frozen_template"):
-            landing_entries[site].append(landing_card(entry, LANDING_SITES[site], destination, media_root, root))
-    for site, folder in LANDING_SITES.items():
-        page = destination / folder / "index.html"
-        source = page.read_text(encoding="utf-8")
-        marker = f'<div data-cms-managed-content="{site}"></div>'
-        if source.count(marker) != 1:
-            raise ValueError(f"No se encontró el punto de contenido CMS en {folder}/index.html")
-        page.write_text(inject_landing_content(source, site, landing_entries[site]), encoding="utf-8")
     for entry in snapshot["entries"]:
         doc,profile=entry["document"],entry["presentation"]
         if doc["status"]!="PUBLICADO" or not doc.get("frozen_template"):raise ValueError("La instantánea contiene un documento no publicable")

@@ -1,4 +1,4 @@
-:root { color-scheme: light; --green:#006b57; --ink:#243831; --mint:#e9f6f1; }
+:root { color-scheme: light; --green:#059669; --ink:#243831; --mint:#ECFDF5; }
 * { box-sizing:border-box; }
 body { margin:0; color:var(--ink); background:#f6faf8; font:1rem/1.6 system-ui,sans-serif; }
 a { color:var(--green); }
@@ -24,7 +24,7 @@ input[type=checkbox] { width:auto; }
 fieldset { border:0; padding:0; margin:0; min-width:0; }
 legend { font-weight:700; }
 button,.button { display:inline-flex; justify-content:center; align-items:center; padding:11px 18px; border:1px solid var(--green); border-radius:8px; color:white; background:var(--green); font:600 .95rem/1.4 system-ui,sans-serif; cursor:pointer; text-decoration:none; max-width:100%; }
-button:hover,.button:hover { background:#004c3e; color:white; }
+button:hover,.button:hover { background:#047857; color:white; }
 .secondary { color:var(--green); background:var(--mint); }
 .danger { color:#8c2920; border-color:#8c2920; background:white; }
 button:disabled { opacity:.6; cursor:not-allowed; }

@@ -88,23 +88,11 @@ def create_app(settings=None):
     app.include_router(api.router)
 
     def landing_response(site_id: str, folder: str):
-        from .export_quarto import render_landing_page
-        base_path = PROJECT_ROOT / "docs" / folder / "index.html"
-        source = base_path.read_text(encoding="utf-8")
-        marker = f'<div data-cms-managed-content="{site_id}"></div>'
-        start = f'<!--CMS-MANAGED-START:{site_id}-->'
-        # Older exported copies consumed the marker. Recover the checked-in base
-        # page so the current CMS content can still be rendered deterministically.
-        if marker not in source and start not in source:
-            source = (PROJECT_ROOT / folder / "index.html").read_text(encoding="utf-8")
-        rendered = render_landing_page(
-            database,
-            site_id,
-            source,
-            media_root=database.path.parent / "uploads",
-            root=PROJECT_ROOT,
-        )
-        return HTMLResponse(rendered)
+        if site_id not in {"site-portafolio", "site-producto"}:
+            raise ValueError("Sitio de landing no permitido")
+        # Serve the authored static landing without injecting CMS content.
+        base_path = PROJECT_ROOT / folder / "index.html"
+        return HTMLResponse(base_path.read_text(encoding="utf-8"))
 
     @app.get("/portafolio", include_in_schema=False)
     def portfolio_no_slash():

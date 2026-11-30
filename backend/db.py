@@ -143,9 +143,11 @@ class Database:
                     and not db.execute("SELECT 1 FROM users WHERE username=?", (admin_name,)).fetchone()):
                 from argon2 import PasswordHasher
                 db.execute("INSERT INTO users VALUES(?,?,?,'admin')", (identifier(), admin_name, PasswordHasher().hash(self.admin_password)))
-            seeded_sites = [("site-blog", "blog-personal", "Blog Personal", "DEV_BLOG", "#2563eb"), ("site-portafolio", "landing-profesional", "Landing Profesional", "LANDING_CV", "#7c3aed"), ("site-producto", "landing-producto", "Landing de Producto", "LANDING_PRODUCT", "#059669")]
+            seeded_sites = [("site-blog", "blog-personal", "Blog Personal", "DEV_BLOG", "#059669"), ("site-portafolio", "landing-profesional", "Landing Profesional", "LANDING_CV", "#7c3aed"), ("site-producto", "landing-producto", "Landing de Producto · Trazo Studio", "LANDING_PRODUCT", "#059669")]
             for site_id, slug, name, site_type, color in seeded_sites:
                 db.execute("INSERT OR IGNORE INTO sites(id,slug,name,site_type,color,is_active,created_at) VALUES(?,?,?,?,?,1,?)", (site_id, slug, name, site_type, color, now()))
+            db.execute("UPDATE sites SET name='Landing de Producto · Trazo Studio',color='#059669' WHERE id='site-producto'")
+            db.execute("UPDATE sites SET color='#059669' WHERE id='site-blog'")
             if "site_id" not in [r[1] for r in db.execute("PRAGMA table_info(templates)")]:
                 db.execute("DROP INDEX IF EXISTS one_default")
                 db.execute("ALTER TABLE templates RENAME TO templates_legacy")
@@ -199,7 +201,7 @@ class Database:
                     "template_id": identifier(), "name": "Blog Personal",
                     "target_type": "DEV_BLOG", "is_default": make_blog_default, "allow_published_edit": True,
                     "metadata_contract": [{"field_key": "reading_time", "expected_type": "INT", "is_required": False}],
-                    "layout_structure": {"blog": {"accentColor": "#2563eb", "fontFamily": "Inter", "density": "comfortable"}, "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}}, "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]}}, "created_at": now(),
+                    "layout_structure": {"blog": {"accentColor": "#059669", "fontFamily": "Inter", "density": "comfortable"}, "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}}, "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]}}, "created_at": now(),
                 }
                 template["site_id"] = "site-blog"
                 db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], "site-blog", int(make_blog_default), json.dumps(template)))
@@ -212,10 +214,11 @@ class Database:
                     blog_template["is_default"] = True
                     db.execute("UPDATE templates SET is_default=1 WHERE id=?", (blog_template_row["id"],))
                 blog_template["layout_structure"] = merge_defaults(blog_template.get("layout_structure"), {
-                    "blog": {"accentColor": "#2563eb", "fontFamily": "Inter", "density": "comfortable"},
+                    "blog": {"accentColor": "#059669", "fontFamily": "Inter", "density": "comfortable"},
                     "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}},
                     "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]},
                 })
+                blog_template["layout_structure"].setdefault("blog", {})["accentColor"] = "#059669"
                 if blog_template.get("name") != "Blog Personal" and not db.execute("SELECT 1 FROM templates WHERE site_id='site-blog' AND name='Blog Personal' AND id!=?", (blog_template_row["id"],)).fetchone():
                     blog_template["name"] = "Blog Personal"
                 db.execute("UPDATE templates SET name=?,data=? WHERE id=?", (blog_template["name"], json.dumps(blog_template, ensure_ascii=False), blog_template_row["id"]))
@@ -243,10 +246,10 @@ class Database:
                 },
                 "site-producto": {
                     "content_type": "LANDING_PRODUCT",
-                    "title": "InkStack CMS Studio",
+                    "title": "Trazo Studio",
                     "slug": "landing-producto",
                     "blocks": [
-                        ("h2", "InkStack CMS Studio"),
+                        ("h2", "Trazo Studio"),
                         ("paragraph", "Administra blogs, portafolios y sitios de producto desde un solo panel visual multi-sitio."),
                         ("h2", "Caracteristicas"),
                         ("h3", "Gestion Multi-Sitio"),
@@ -262,7 +265,7 @@ class Database:
                         ("h2", "Planes Starter y Pro"),
                         ("paragraph", "Starter incluye hasta tres sitios, editor de bloques y analitica basica. Pro agrega sitios ilimitados, plantillas avanzadas y exportacion CSV."),
                         ("h2", "Empieza a publicar"),
-                        ("paragraph", "Centraliza tu contenido, crea una experiencia coherente y mide resultados desde InkStack CMS Studio."),
+                        ("paragraph", "Centraliza tu contenido, crea una experiencia coherente y mide resultados desde Trazo Studio."),
                     ],
                 },
             }
@@ -352,6 +355,16 @@ class Database:
                         db.execute("UPDATE documents SET status=?,template_id=?,data=? WHERE id=?", (doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False), doc_id))
                     else:
                         db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, doc["slug"], site_id, doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False)))
+
+            # Migrate product branding in persisted public-site data too.
+            for row in db.execute("SELECT id,data FROM documents WHERE site_id='site-producto'").fetchall():
+                serialized = row["data"]
+                for old_name in ("InkStack CMS Studio", "InkStack CMS", "InkStack"):
+                    serialized = serialized.replace(old_name, "Trazo Studio")
+                product_document = json.loads(serialized)
+                if product_document.get("slug") == "landing-producto" and product_document.get("title") in {"InkStack CMS Studio", "InkStack CMS", "InkStack"}:
+                    product_document["title"] = "Trazo Studio"
+                db.execute("UPDATE documents SET data=? WHERE id=?", (json.dumps(product_document, ensure_ascii=False), row["id"]))
 
             # A clean Vercel database also needs a real, editable blog document.
             if not site_has_content_document(db, "site-blog"):
