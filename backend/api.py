@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import UUID7
@@ -16,6 +18,13 @@ def mutation(request, key, payload, operation, output=None, ttl=86400):
     if output:
         result = output.model_validate(result).model_dump(mode="json")
     return JSONResponse(result, status_code=status)
+
+
+def sync_landing_if_local(request, site_id):
+    if site_id not in {"site-portafolio", "site-producto"} or os.getenv("VERCEL") == "1":
+        return
+    from .export_quarto import sync_landing_files
+    sync_landing_files(request.app.state.database, site_id)
 
 
 @router.get("/sites", responses=errors, tags=["Sitios"])
@@ -79,7 +88,11 @@ def get_document(document_id: UUID7, request: Request):
 @router.put("/documents/{document_id}", response_model=s.DocumentEdited, responses=errors | {503: {"description": "Compilador pendiente para publicaciones editables"}}, tags=["Documentos"])
 def update_document(document_id: UUID7, values: s.DocumentUpdate, request: Request, idempotency_key: str | None = Header(default=None)):
     data = values.model_dump(mode="json", exclude_unset=True)
-    return mutation(request, idempotency_key, data, lambda db: request.app.state.cms.update_document(db, str(document_id), data), s.DocumentEdited)
+    current = request.app.state.cms.document(str(document_id))
+    response = mutation(request, idempotency_key, data, lambda db: request.app.state.cms.update_document(db, str(document_id), data), s.DocumentEdited)
+    if response.status_code == 202:
+        sync_landing_if_local(request, current.get("site_id"))
+    return response
 
 
 @router.delete("/documents/{document_id}", status_code=204, responses=errors, tags=["Documentos"])
@@ -89,12 +102,20 @@ def delete_document(document_id: UUID7, request: Request, idempotency_key: str |
 
 @router.post("/documents/{document_id}/archive", response_model=s.Archived, responses=errors, tags=["Documentos"])
 def archive_document(document_id: UUID7, request: Request, idempotency_key: str | None = Header(default=None)):
-    return mutation(request, idempotency_key, {}, lambda db: request.app.state.cms.archive_document(db, str(document_id)), s.Archived)
+    current = request.app.state.cms.document(str(document_id))
+    response = mutation(request, idempotency_key, {}, lambda db: request.app.state.cms.archive_document(db, str(document_id)), s.Archived)
+    if response.status_code < 300:
+        sync_landing_if_local(request, current.get("site_id"))
+    return response
 
 
 @router.post("/documents/{document_id}/publish", status_code=202, response_model=s.Published, responses=errors, tags=["Publicación"])
 def publish(document_id: UUID7, values: s.Publish, request: Request, idempotency_key: str | None = Header(None)):
-    return mutation(request, idempotency_key, values.model_dump(), lambda db: request.app.state.cms.publish_document(db, str(document_id), values.override_review_warnings), s.Published)
+    current = request.app.state.cms.document(str(document_id))
+    response = mutation(request, idempotency_key, values.model_dump(), lambda db: request.app.state.cms.publish_document(db, str(document_id), values.override_review_warnings), s.Published)
+    if response.status_code < 300:
+        sync_landing_if_local(request, current.get("site_id"))
+    return response
 
 
 @router.post("/documents/{document_id}/submit-review", status_code=202, response_model=s.ReviewSubmitted, responses=errors | {503: {"description": "Agente no configurado"}}, tags=["Revisión"])
@@ -122,11 +143,16 @@ def put_presentation(document_id: UUID7, values: s.Presentation, request: Reques
     from .services import load, Problem
     def operation(db):
         doc = load(db, "documents", str(document_id))
-        if doc["status"] in {"PUBLICADO", "ARCHIVADO"}:
+        is_editable_landing = doc.get("site_id") in {"site-portafolio", "site-producto"} and (doc.get("frozen_template") or {}).get("allow_published_edit")
+        if doc["status"] == "ARCHIVADO" or (doc["status"] == "PUBLICADO" and not is_editable_landing):
             raise Problem(409, "PRESENTATION_LOCKED", "Los datos de presentación se fijan al publicar.")
         result = store_presentation(db, doc, values.model_dump())
         return 200, result
-    return mutation(request, idempotency_key, values.model_dump(), operation)
+    doc = request.app.state.cms.document(str(document_id))
+    response = mutation(request, idempotency_key, values.model_dump(), operation)
+    if response.status_code < 300 and doc.get("status") == "PUBLICADO":
+        sync_landing_if_local(request, doc.get("site_id"))
+    return response
 
 
 @router.get("/builds", tags=["Compilación local"])

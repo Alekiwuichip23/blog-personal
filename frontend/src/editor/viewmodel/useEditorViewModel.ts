@@ -22,8 +22,12 @@ import { editorApi, type CmsDocument, type CmsSite, type CmsTemplate } from '@ed
 import { ApiError } from '@shared/service/api-client.service';
 
 export function useEditorViewModel(onNotify: (text: string) => void) {
-  const [doc, setDoc] = useState<PostDocument>(() => editorDocumentService.loadDocument());
+  const notifyRef = useRef(onNotify);
+  notifyRef.current = onNotify;
+  const [doc, setDoc] = useState<PostDocument>(() => ({ ...editorDocumentService.loadDocument(), title: '', slug: '', excerpt: '', blocks: [] }));
   const [sites,setSites]=useState<CmsSite[]>([]); const [siteId,setSiteId]=useState('site-blog'); const [templates,setTemplates]=useState<CmsTemplate[]>([]); const [documents,setDocuments]=useState<CmsDocument[]>([]); const [documentId,setDocumentId]=useState('');
+  const [isLoadingSiteContent, setIsLoadingSiteContent] = useState(true);
+  const [isLoadingDocument, setIsLoadingDocument] = useState(false);
   const [viewMode, setViewMode] = useState<EditorViewMode>('split');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('publish');
@@ -47,15 +51,29 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
 
   const saveTimerRef = useRef<number | null>(null);
   const isFirstMount = useRef<boolean>(true);
+  const activeSiteRef = useRef('site-blog');
+  const activeDocumentRef = useRef('');
+  const siteRequestRef = useRef(0);
+  const documentRequestRef = useRef(0);
+  const loadingSiteRef = useRef(true);
+  const loadingDocumentRef = useRef(false);
+
+  const blankDocument = useCallback((): PostDocument => ({
+    ...editorDocumentService.loadDocument(), title: '', slug: '', excerpt: '', blocks: [],
+  }), []);
+  const setSiteLoading = (value: boolean) => { loadingSiteRef.current = value; setIsLoadingSiteContent(value); };
+  const setDocumentLoading = (value: boolean) => { loadingDocumentRef.current = value; setIsLoadingDocument(value); };
 
   const creatingDocumentRef = useRef(false);
   const persistNow = useCallback(async (nextDoc: PostDocument) => {
+    if (loadingSiteRef.current || loadingDocumentRef.current || activeSiteRef.current !== siteId || activeDocumentRef.current !== documentId) return;
     const isCreating = !documentId;
     if (isCreating && !nextDoc.title.trim()) { setSaveLabel('Nuevo documento'); return; }
     if (isCreating && creatingDocumentRef.current) return;
     if (isCreating) creatingDocumentRef.current = true;
     try {
-      const tpl = templates.find(item => item.site_id === siteId);
+      const currentSite = sites.find(site => site.id === siteId);
+      const tpl = templates.find(item => item.site_id === siteId && item.target_type === currentSite?.site_type);
       if (!tpl) throw new Error('Este sitio no tiene una plantilla compatible.');
       let id = documentId;
       if (id) {
@@ -66,16 +84,19 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
         let slug = existing.has(baseSlug) ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
         let result;
         try {
-          result = await editorApi.create(siteId, sites.find(site => site.id === siteId)?.site_type || 'DEV_BLOG', tpl.template_id, nextDoc, slug);
+          result = await editorApi.create(siteId, currentSite?.site_type || 'DEV_BLOG', tpl.template_id, nextDoc, slug);
         } catch (error) {
           if (!(error instanceof ApiError) || error.status !== 409) throw error;
           slug = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
-          result = await editorApi.create(siteId, sites.find(site => site.id === siteId)?.site_type || 'DEV_BLOG', tpl.template_id, nextDoc, slug);
+          result = await editorApi.create(siteId, currentSite?.site_type || 'DEV_BLOG', tpl.template_id, nextDoc, slug);
         }
+        if (activeSiteRef.current !== siteId || activeDocumentRef.current !== documentId) return;
         id = result.document_id;
+        activeDocumentRef.current = id;
         setDocumentId(id);
         setDoc(prev => ({ ...prev, slug: result.slug || slug }));
       }
+      if (activeSiteRef.current !== siteId || activeDocumentRef.current !== id) return;
       await editorApi.putPresentation(id, {author:nextDoc.author||'Alessandra Beltr\u00e1n',description:nextDoc.excerpt||'',date:nextDoc.date||new Date().toISOString().slice(0,10),categories:nextDoc.category?[nextDoc.category]:[],image:nextDoc.coverImage||'',image_alt:''});
       setSaveLabel('Guardado en SQLite');
       onNotify('Documento guardado');
@@ -86,15 +107,91 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
       if (isCreating) creatingDocumentRef.current = false;
     }
   }, [templates,documentId,siteId,sites,documents,onNotify]);
-  useEffect(()=>{void editorApi.sites().then(r=>{setSites(r.items);if(r.items[0])setSiteId(r.items[0].id);}).catch(e=>onNotify(e instanceof Error?e.message:'No se pudieron cargar sitios'));},[onNotify]);
-  useEffect(()=>{void Promise.all([editorApi.templates(siteId),editorApi.documents(siteId)]).then(([t,d])=>{setTemplates(t.items);setDocuments(d.items);}).catch(e=>onNotify(e instanceof Error?e.message:'No se pudo cargar contenido'));},[siteId,onNotify]);
-  useEffect(()=>{if(!documentId)return;void Promise.all([editorApi.get(documentId),editorApi.getPresentation(documentId)]).then(([remote,presentation])=>{const blocks=remote.canvas_blocks.map((b,i)=>{const meta=b.style_config||{};const props=(meta.props||{}) as EditorBlock;const type=(meta.editor_type||b.block_type.toLowerCase()) as BlockType;return {...props,id:String(meta.id||b.block_id||`b${i}`),type,text:props.text||String(b.content_payload.text||'')};});isFirstMount.current=true;setDoc(prev=>({...prev,title:remote.title,slug:remote.slug,status:remote.status==='PUBLICADO'?'published':remote.status==='EN_REVISION'?'review':'draft',author:presentation.author,date:presentation.date,excerpt:presentation.description,category:presentation.categories[0]||'',coverImage:presentation.image,blocks:blocks.length?blocks:prev.blocks}));}).catch(e=>onNotify(e instanceof Error?e.message:'No se pudo cargar el documento'));},[documentId,onNotify]);
+  useEffect(()=>{
+    let current = true;
+    void editorApi.sites().then(r=>{
+      if (!current) return;
+      setSites(r.items);
+      if (r.items.length && !r.items.some(site => site.id === activeSiteRef.current)) {
+        activeSiteRef.current = r.items[0].id;
+        setSiteId(r.items[0].id);
+      }
+    }).catch(e=>{ if (current) notifyRef.current(e instanceof Error?e.message:'No se pudieron cargar sitios'); });
+    return () => { current = false; };
+  },[]);
+
+  useEffect(()=>{
+    const request = ++siteRequestRef.current;
+    activeSiteRef.current = siteId;
+    activeDocumentRef.current = '';
+    documentRequestRef.current++;
+    setDocumentLoading(false);
+    setSiteLoading(true);
+    setTemplates([]); setDocuments([]);
+    setDoc(blankDocument());
+    setDocumentId('');
+    isFirstMount.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    void Promise.all([editorApi.templates(siteId),editorApi.documents(siteId)]).then(([t,d])=>{
+      if (request !== siteRequestRef.current || activeSiteRef.current !== siteId) return;
+      const siteDocuments = d.items.filter(item => item.site_id === siteId);
+      setTemplates(t.items.filter(item => item.site_id === siteId));
+      setDocuments(siteDocuments);
+      const first = siteDocuments[0];
+      activeDocumentRef.current = first?.document_id || '';
+      setDocumentId(first?.document_id || '');
+      setSiteLoading(false);
+      if (!first) setDoc(blankDocument());
+    }).catch(e=>{
+      if (request !== siteRequestRef.current) return;
+      setSiteLoading(false);
+      notifyRef.current(e instanceof Error?e.message:'No se pudo cargar contenido');
+    });
+    return () => { if (request === siteRequestRef.current) siteRequestRef.current++; };
+  },[siteId,blankDocument]);
+
+  useEffect(()=>{
+    const request = ++documentRequestRef.current;
+    const requestedId = documentId;
+    const requestedSite = siteId;
+    activeDocumentRef.current = requestedId;
+    if (!requestedId) {
+      setDocumentLoading(false);
+      return;
+    }
+    setDocumentLoading(true);
+    void Promise.all([editorApi.get(requestedId),editorApi.getPresentation(requestedId)]).then(([remote,presentation])=>{
+      if (request !== documentRequestRef.current || activeSiteRef.current !== requestedSite || activeDocumentRef.current !== requestedId) return;
+      if (remote.site_id !== requestedSite) throw new Error('El documento recibido no pertenece al sitio activo.');
+      const blocks = remote.canvas_blocks.map((b,i)=>{
+        const meta = b.style_config || {};
+        const props = (meta.props || {}) as EditorBlock;
+        const rawType = String(meta.editor_type || '').toLowerCase();
+        const typeMap: Record<string, BlockType> = { paragraph:'paragraph', h2:'h2', h3:'h3', code:'code', callout:'callout', list:'list', quote:'quote', image:'image', divider:'divider', heading:'h2', rich_text:'paragraph' };
+        const type = typeMap[rawType] || (b.block_type === 'CODE' ? 'code' : b.block_type === 'HEADING' ? 'h2' : 'paragraph');
+        const payload = b.content_payload || {};
+        const htmlText = typeof payload.html === 'string' ? payload.html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+        return { ...props, id:String(meta.id || b.block_id || `b${i}`), type,
+          text: props.text ?? String(payload.text ?? htmlText),
+          ...(type === 'code' ? { code: props.code ?? String(payload.code ?? ''), language: props.language ?? String(payload.language ?? 'text') } : {}),
+        } as EditorBlock;
+      });
+      isFirstMount.current = true;
+      setDoc({...blankDocument(),title:remote.title,slug:remote.slug,status:remote.status==='PUBLICADO'?'published':remote.status==='EN_REVISION'?'review':'draft',author:presentation.author,date:presentation.date,excerpt:presentation.description,category:presentation.categories[0]||'',coverImage:presentation.image,blocks});
+    }).catch(e=>{
+      if (request === documentRequestRef.current && activeSiteRef.current === requestedSite) notifyRef.current(e instanceof Error?e.message:'No se pudo cargar el documento');
+    }).finally(()=>{
+      if (request === documentRequestRef.current && activeDocumentRef.current === requestedId) setDocumentLoading(false);
+    });
+    return () => { if (request === documentRequestRef.current) documentRequestRef.current++; };
+  },[documentId,siteId,blankDocument]);
 
   useEffect(() => {
     editorDocumentService.applyTypographyToDom(doc.typography);
   }, [doc.typography]);
 
   useEffect(() => {
+    if (loadingSiteRef.current || loadingDocumentRef.current) return;
     if (isFirstMount.current) {
       isFirstMount.current = false;
       return;
@@ -160,16 +257,31 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   }, []);
 
   const selectSite = useCallback((nextSiteId: string) => {
+    if (nextSiteId === activeSiteRef.current) return;
+    activeSiteRef.current = nextSiteId;
+    activeDocumentRef.current = '';
+    siteRequestRef.current++;
+    documentRequestRef.current++;
+    setSiteLoading(true);
+    setDocumentLoading(false);
     isFirstMount.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    creatingDocumentRef.current = false;
     setSiteId(nextSiteId);
     setDocumentId('');
-    setDoc(editorDocumentService.loadDocument());
-  }, []);
+    setTemplates([]); setDocuments([]);
+    setDoc(blankDocument());
+  }, [blankDocument]);
   const selectDocument = useCallback((nextDocumentId: string) => {
+    if (nextDocumentId === activeDocumentRef.current) return;
+    activeDocumentRef.current = nextDocumentId;
+    documentRequestRef.current++;
     isFirstMount.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    setDocumentLoading(Boolean(nextDocumentId));
     setDocumentId(nextDocumentId);
-    if (!nextDocumentId) setDoc(editorDocumentService.loadDocument());
-  }, []);
+    if (!nextDocumentId) setDoc(blankDocument());
+  }, [blankDocument]);
 
   const cycleStatus = useCallback(() => {
     const order: PostStatus[] = ['draft', 'review', 'published'];
@@ -190,6 +302,11 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   }, [onNotify,documentId]);
 
   const createNewBlankPost = useCallback(() => {
+    activeDocumentRef.current = '';
+    documentRequestRef.current++;
+    setDocumentLoading(false);
+    isFirstMount.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     setDocumentId('');
     setDoc((prev) => ({
       title: '',
@@ -215,6 +332,11 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   }, [onNotify]);
 
   const resetSamplePost = useCallback(() => {
+    activeDocumentRef.current = '';
+    documentRequestRef.current++;
+    setDocumentLoading(false);
+    isFirstMount.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     setDocumentId('');
     setDoc(editorDocumentService.loadDocument());
     onNotify('Editor limpio');
@@ -519,7 +641,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   }, [doc.slug, doc.title, exportContent, exportMode]);
 
   return {
-    sites, siteId, setSiteId, templates, documents, documentId, setDocumentId, selectSite, selectDocument,
+    sites, siteId, setSiteId, templates, documents, documentId, setDocumentId, selectSite, selectDocument, isLoadingSiteContent, isLoadingDocument,
     saveDocument: () => persistNow(doc),
     submitReview: async () => { if (documentId) { await editorApi.review(documentId); onNotify('Enviado a revisión'); } },
     archiveDocument: async () => { if (documentId) { await editorApi.archive(documentId); onNotify('Documento archivado'); } },

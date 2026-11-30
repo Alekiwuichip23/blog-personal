@@ -56,6 +56,21 @@ def read(name: str, request: Request):
 def preview(name: str, request: Request):
     return FileResponse(media_file(directory(request.app.state.database), name))
 
+@router.get('/published-media/{name}', include_in_schema=False)
+def published_media(name: str, request: Request):
+    from .services import Problem
+    expected = "/media/" + name
+    with request.app.state.database.transaction() as db:
+        referenced = False
+        rows = db.execute("SELECT d.data,p.data AS presentation FROM documents d LEFT JOIN presentations p ON p.document_id=d.id WHERE d.status='PUBLICADO'").fetchall()
+        for row in rows:
+            if expected in row["data"] or (row["presentation"] and expected in row["presentation"]):
+                referenced = True
+                break
+    if not referenced:
+        raise Problem(404, 'NOT_FOUND', 'Imagen no disponible.')
+    return FileResponse(media_file(directory(request.app.state.database), name))
+
 @router.get('/admin/image/{name}', dependencies=[Depends(require_admin)], include_in_schema=False)
 def existing(name: str):
     if Path(name).name != name or name.startswith('.') or Path(name).suffix.lower() not in {'.png','.jpg','.jpeg','.webp','.svg'}:

@@ -43,6 +43,7 @@ export function EditorView({
           <button
             type="button"
             className="status-pill"
+            disabled={vm.isLoadingSiteContent || vm.isLoadingDocument}
             data-status={vm.doc.status}
             data-tooltip="Cambia rápidamente el estado entre Borrador, En revisión y Publicado"
             onClick={vm.cycleStatus}
@@ -55,12 +56,12 @@ export function EditorView({
           <select className="control-select" value={vm.siteId} onChange={e=>vm.selectSite(e.target.value)} aria-label="Sitio activo">
             {vm.sites.map(site=><option key={site.id} value={site.id}>{site.name}</option>)}
           </select>
-          <select className="control-select" value={vm.documentId} onChange={e=>vm.selectDocument(e.target.value)} aria-label="Documento">
-            <option value="">Documento nuevo</option>{vm.documents.map(item=><option key={item.document_id} value={item.document_id}>{item.title}</option>)}
+          <select className="control-select" value={vm.documentId} disabled={vm.isLoadingSiteContent || vm.isLoadingDocument} onChange={e=>vm.selectDocument(e.target.value)} aria-label="Documento">
+            <option value="">{vm.isLoadingSiteContent || vm.isLoadingDocument ? 'Cargando documentos…' : 'Documento nuevo'}</option>{vm.documents.map(item=><option key={item.document_id} value={item.document_id}>{item.title}</option>)}
           </select>
-          <button type="button" className="btn btn-sm" onClick={vm.saveDocument}>Guardar</button>
-          <button type="button" className="btn btn-sm" onClick={vm.submitReview}>Enviar a revisión</button>
-          <button type="button" className="btn btn-sm" onClick={vm.archiveDocument}>Archivar</button>
+          <button type="button" className="btn btn-sm" disabled={vm.isLoadingSiteContent || vm.isLoadingDocument} onClick={vm.saveDocument}>Guardar</button>
+          <button type="button" className="btn btn-sm" disabled={vm.isLoadingSiteContent || vm.isLoadingDocument || !vm.documentId} onClick={vm.submitReview}>Enviar a revisión</button>
+          <button type="button" className="btn btn-sm" disabled={vm.isLoadingSiteContent || vm.isLoadingDocument || !vm.documentId} onClick={vm.archiveDocument}>Archivar</button>
         </div>
 
         <div>
@@ -115,6 +116,7 @@ export function EditorView({
           <button
             type="button"
             className="btn btn-primary"
+            disabled={vm.isLoadingSiteContent || vm.isLoadingDocument}
             data-tooltip="Marca el artículo como Publicado y genera su slug si falta"
             onClick={vm.publishPost}
           >

@@ -5,7 +5,7 @@ import os
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -86,6 +86,42 @@ def create_app(settings=None):
     from .media import router as media_router
     app.include_router(media_router)
     app.include_router(api.router)
+
+    def landing_response(site_id: str, folder: str):
+        from .export_quarto import render_landing_page
+        base_path = PROJECT_ROOT / "docs" / folder / "index.html"
+        source = base_path.read_text(encoding="utf-8")
+        marker = f'<div data-cms-managed-content="{site_id}"></div>'
+        start = f'<!--CMS-MANAGED-START:{site_id}-->'
+        # Older exported copies consumed the marker. Recover the checked-in base
+        # page so the current CMS content can still be rendered deterministically.
+        if marker not in source and start not in source:
+            source = (PROJECT_ROOT / folder / "index.html").read_text(encoding="utf-8")
+        rendered = render_landing_page(
+            database,
+            site_id,
+            source,
+            media_root=database.path.parent / "uploads",
+            root=PROJECT_ROOT,
+        )
+        return HTMLResponse(rendered)
+
+    @app.get("/portafolio", include_in_schema=False)
+    def portfolio_no_slash():
+        return RedirectResponse("/portafolio/", status_code=307)
+
+    @app.get("/portafolio/", response_class=HTMLResponse, include_in_schema=False)
+    def portfolio_page():
+        return landing_response("site-portafolio", "portafolio")
+
+    @app.get("/producto", include_in_schema=False)
+    def product_no_slash():
+        return RedirectResponse("/producto/", status_code=307)
+
+    @app.get("/producto/", response_class=HTMLResponse, include_in_schema=False)
+    def product_page():
+        return landing_response("site-producto", "producto")
+
     app.mount("/portafolio", StaticFiles(directory=str(PROJECT_ROOT / "portafolio"), html=True, check_dir=False), name="public-portfolio")
     app.mount("/producto", StaticFiles(directory=str(PROJECT_ROOT / "producto"), html=True, check_dir=False), name="public-product")
     app.mount("/admin/assets/react", StaticFiles(directory=str(BACKEND_ROOT / "admin_assets/react"), check_dir=False), name="admin-react-assets")

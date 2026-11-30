@@ -59,33 +59,79 @@ def article_source(doc, profile):
 LANDING_SITES = {"site-portafolio": "portafolio", "site-producto": "producto"}
 
 
-def landing_card(entry, folder, destination, media_root, root):
-    from .media import media_file
+def landing_card(entry, folder, destination=None, media_root=None, root=ROOT):
     doc, profile = entry["document"], entry["presentation"]
     body = render_blocks(doc["canvas_blocks"])
     image = profile.get("image", "")
     resources = Images(body).paths | ({image} if image else set())
-    for resource in resources:
-        if resource.startswith("/media/"):
-            file = media_file(media_root or root / "var/uploads", resource.removeprefix("/media/"))
-            target = destination / folder / "media" / file.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(file, target)
-        elif resource.startswith("/assets/images/"):
-            file = (root / resource.lstrip("/")).resolve()
-            if not file.is_relative_to((root / "assets/images").resolve()) or not file.is_file():
-                raise ValueError("Imagen de landing no permitida")
-            target = destination / folder / "assets" / "images" / file.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(file, target)
-    body = body.replace('src="/media/', 'src="media/').replace('src="/assets/images/', 'src="assets/images/')
+    if destination is not None:
+        from .media import media_file
+        for resource in resources:
+            if resource.startswith("/media/"):
+                file = media_file(media_root or root / "var/uploads", resource.removeprefix("/media/"))
+                target = destination / folder / "media" / file.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, target)
+            elif resource.startswith("/assets/images/"):
+                file = (root / resource.lstrip("/")).resolve()
+                if not file.is_relative_to((root / "assets/images").resolve()) or not file.is_file():
+                    raise ValueError("Imagen de landing no permitida")
+                target = destination / folder / "assets" / "images" / file.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, target)
+        body = body.replace('src="/media/', 'src="media/').replace('src="/assets/images/', 'src="assets/images/')
+    else:
+        body = body.replace('src="/media/', 'src="/published-media/')
     cover = ""
     if image:
-        src = image.removeprefix("/")
-        if src.startswith(("media/", "assets/images/")):
+        src = image if destination is None else image.removeprefix("/")
+        if destination is None and src.startswith("/media/"):
+            src = src.replace("/media/", "/published-media/", 1)
+        if src.startswith(("media/", "assets/images/", "/media/", "/assets/images/", "/published-media/")):
             cover = f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(profile.get("image_alt", ""), quote=True)}">'
     return (f'<article class="cms-managed-project cms-update"><h3>{html.escape(doc["title"])}</h3>'
             f'{cover}<div class="cms-copy">{body}</div></article>')
+
+
+def inject_landing_content(source, site_id, cards):
+    marker = f'<div data-cms-managed-content="{site_id}"></div>'
+    start = f'<!--CMS-MANAGED-START:{site_id}-->'
+    end = f'<!--CMS-MANAGED-END:{site_id}-->'
+    managed = start + marker + "".join(cards) + end
+    pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
+    if pattern.search(source):
+        return pattern.sub(lambda _: managed, source, count=1)
+    if source.count(marker) != 1:
+        raise ValueError(f"No se encontró el punto de contenido CMS para {site_id}")
+    return source.replace(marker, managed, 1)
+
+
+def render_landing_page(database, site_id, source, media_root=None, root=ROOT, destination=None):
+    if site_id not in LANDING_SITES:
+        raise ValueError("Sitio de landing no permitido")
+    from .publishing import presentation
+    with database.transaction() as db:
+        rows = db.execute("SELECT data FROM documents WHERE site_id=? AND status='PUBLICADO' ORDER BY id", (site_id,)).fetchall()
+        entries = []
+        for row in rows:
+            doc = json.loads(row["data"])
+            entries.append({"document": doc, "presentation": presentation(db, doc)})
+    cards = [landing_card(entry, LANDING_SITES[site_id], destination=destination, media_root=media_root, root=root) for entry in entries if entry["document"].get("frozen_template")]
+    return inject_landing_content(source, site_id, cards)
+
+
+def sync_landing_files(database, site_id=None, root=ROOT, media_root=None):
+    """Actualiza solo las copias públicas de las landings en entornos locales."""
+    sites = [site_id] if site_id else list(LANDING_SITES)
+    for current_site in sites:
+        folder = LANDING_SITES.get(current_site)
+        if not folder:
+            continue
+        source = (root / folder / "index.html").read_text(encoding="utf-8")
+        rendered = render_landing_page(database, current_site, source, media_root, root, destination=root / "docs")
+        target = root / "docs" / folder / "index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rendered, encoding="utf-8")
 
 
 def export(snapshot, destination, root=ROOT, media_root=None):
@@ -133,7 +179,7 @@ def export(snapshot, destination, root=ROOT, media_root=None):
         marker = f'<div data-cms-managed-content="{site}"></div>'
         if source.count(marker) != 1:
             raise ValueError(f"No se encontró el punto de contenido CMS en {folder}/index.html")
-        page.write_text(source.replace(marker, "".join(landing_entries[site])), encoding="utf-8")
+        page.write_text(inject_landing_content(source, site, landing_entries[site]), encoding="utf-8")
     for entry in snapshot["entries"]:
         doc,profile=entry["document"],entry["presentation"]
         if doc["status"]!="PUBLICADO" or not doc.get("frozen_template"):raise ValueError("La instantánea contiene un documento no publicable")

@@ -180,13 +180,27 @@ class Database:
                         "name": "Plantilla base " + ("Landing Profesional" if site_id == "site-portafolio" else "Landing de Producto"),
                         "target_type": spec["content_type"],
                         "is_default": not has_default,
-                        "allow_published_edit": False,
+                        "allow_published_edit": True,
                         "metadata_contract": [{"field_key": "reading_time", "expected_type": "INT", "is_required": False}],
                         "layout_structure": {"regions": ["header", "main_canvas", "footer"]},
                         "created_at": now(),
                         "site_id": site_id,
                     }
                     db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], site_id, int(template["is_default"]), json.dumps(template, ensure_ascii=False)))
+                # Landing pages are intentionally editable after publication.
+                # Keep existing local/Vercel databases aligned with the policy.
+                for row in db.execute("SELECT id,data FROM templates WHERE site_id=?", (site_id,)).fetchall():
+                    existing_template = json.loads(row["data"])
+                    if existing_template.get("target_type") == spec["content_type"] and not existing_template.get("allow_published_edit"):
+                        existing_template["allow_published_edit"] = True
+                        db.execute("UPDATE templates SET data=? WHERE id=?", (json.dumps(existing_template, ensure_ascii=False), row["id"]))
+                for row in db.execute("SELECT id,data FROM documents WHERE site_id=? AND status='PUBLICADO'", (site_id,)).fetchall():
+                    existing_document = json.loads(row["data"])
+                    frozen = existing_document.get("frozen_template") or {}
+                    if not frozen.get("allow_published_edit"):
+                        frozen["allow_published_edit"] = True
+                        existing_document["frozen_template"] = frozen
+                        db.execute("UPDATE documents SET data=? WHERE id=?", (json.dumps(existing_document, ensure_ascii=False), row["id"]))
                 if not db.execute("SELECT 1 FROM documents WHERE site_id=? LIMIT 1", (site_id,)).fetchone():
                     canvas_blocks = []
                     for index, (editor_type, text) in enumerate(spec["blocks"], start=1):
@@ -222,3 +236,38 @@ class Database:
                         "published_at": None,
                     }
                     db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, doc["slug"], site_id, doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False)))
+
+            # A clean Vercel database also needs a real, editable blog document.
+            if not db.execute("SELECT 1 FROM documents WHERE site_id='site-blog' LIMIT 1").fetchone():
+                blog_templates = [json.loads(row[0]) for row in db.execute("SELECT data FROM templates WHERE site_id='site-blog'",).fetchall()]
+                blog_template = next((item for item in blog_templates if item.get("target_type") == "DEV_BLOG"), None)
+                if blog_template is None:
+                    raise RuntimeError("No hay una plantilla DEV_BLOG disponible para sembrar el documento inicial.")
+                blog_content = [
+                    ("h2", "Desarrollo con propósito"),
+                    ("paragraph", "Notas sobre desarrollo web, aplicaciones móviles y construcción de productos digitales."),
+                    ("h2", "Ideas y proyectos"),
+                    ("paragraph", "Este espacio reúne artículos técnicos, aprendizajes y proyectos de Alessandra Beltrán."),
+                ]
+                canvas_blocks = []
+                import html
+                for index, (editor_type, text) in enumerate(blog_content, start=1):
+                    block_id = identifier()
+                    if editor_type == "paragraph":
+                        block_type, payload = "PARAGRAPH", {"text": text}
+                    else:
+                        block_type, payload = "RICH_TEXT", {"html": f"<{editor_type}>{html.escape(text)}</{editor_type}>"}
+                    canvas_blocks.append({
+                        "block_id": block_id, "block_type": block_type, "order_index": index,
+                        "content_payload": payload,
+                        "style_config": {"editor_type": editor_type, "id": f"blog-{index}", "props": {"text": text}},
+                    })
+                doc_id = identifier()
+                document = {
+                    "document_id": doc_id, "site_id": "site-blog", "title": "Desarrollo con propósito",
+                    "slug": "desarrollo-con-proposito", "content_type": "DEV_BLOG",
+                    "template_id": blog_template["template_id"], "metadata_values": {"excerpt": blog_content[1][1]},
+                    "canvas_blocks": canvas_blocks, "status": "BORRADOR", "frozen_template": None,
+                    "latest_review": None, "updated_at": now(), "published_at": None,
+                }
+                db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, document["slug"], "site-blog", "BORRADOR", blog_template["template_id"], json.dumps(document, ensure_ascii=False)))
