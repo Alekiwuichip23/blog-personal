@@ -2,6 +2,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -26,6 +27,53 @@ def identifier():
 
 def now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def merge_defaults(existing, defaults):
+    if not isinstance(defaults, dict):
+        return defaults if existing is None else existing
+    current = existing if isinstance(existing, dict) else {}
+    merged = dict(defaults)
+    for key, value in current.items():
+        merged[key] = merge_defaults(value, defaults[key]) if key in defaults else value
+    return merged
+
+
+def site_has_content_document(db, site_id):
+    for row in db.execute("SELECT data FROM documents WHERE site_id=?", (site_id,)).fetchall():
+        try:
+            item = json.loads(row[0])
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if item.get("title", "").strip() and isinstance(item.get("canvas_blocks"), list) and item["canvas_blocks"]:
+            return True
+    return False
+
+
+def markdown_from_document(item):
+    import html
+    parts = []
+    for block in item.get("canvas_blocks") or []:
+        props = (block.get("style_config") or {}).get("props") or {}
+        editor_type = (block.get("style_config") or {}).get("editor_type", "")
+        payload = block.get("content_payload") or {}
+        text = str(props.get("text") or payload.get("text") or "")
+        if not text and payload.get("html"):
+            text = html.unescape(re.sub(r"<[^>]+>", " ", str(payload["html"]))).strip()
+        if editor_type in {"h2", "h3"}:
+            parts.append(f"{'##' if editor_type == 'h2' else '###'} {text}")
+        elif editor_type == "code" or block.get("block_type") == "CODE":
+            code = str(props.get("code") or payload.get("code") or text)
+            parts.append(f"```{props.get('language') or payload.get('language') or ''}\n{code}\n```")
+        elif editor_type == "divider":
+            parts.append("---")
+        elif editor_type == "image":
+            for image in props.get("images") or []:
+                if image.get("url"):
+                    parts.append(f"![{image.get('alt', '')}]({image['url']})")
+        elif text:
+            parts.append(text)
+    return "\n\n".join(parts)
 
 
 class Database:
@@ -96,9 +144,8 @@ class Database:
                 from argon2 import PasswordHasher
                 db.execute("INSERT INTO users VALUES(?,?,?,'admin')", (identifier(), admin_name, PasswordHasher().hash(self.admin_password)))
             seeded_sites = [("site-blog", "blog-personal", "Blog Personal", "DEV_BLOG", "#2563eb"), ("site-portafolio", "landing-profesional", "Landing Profesional", "LANDING_CV", "#7c3aed"), ("site-producto", "landing-producto", "Landing de Producto", "LANDING_PRODUCT", "#059669")]
-            if not db.execute("SELECT 1 FROM sites LIMIT 1").fetchone():
-                for site_id, slug, name, site_type, color in seeded_sites:
-                    db.execute("INSERT INTO sites(id,slug,name,site_type,color,is_active,created_at) VALUES(?,?,?,?,?,1,?)", (site_id, slug, name, site_type, color, now()))
+            for site_id, slug, name, site_type, color in seeded_sites:
+                db.execute("INSERT OR IGNORE INTO sites(id,slug,name,site_type,color,is_active,created_at) VALUES(?,?,?,?,?,1,?)", (site_id, slug, name, site_type, color, now()))
             if "site_id" not in [r[1] for r in db.execute("PRAGMA table_info(templates)")]:
                 db.execute("DROP INDEX IF EXISTS one_default")
                 db.execute("ALTER TABLE templates RENAME TO templates_legacy")
@@ -145,17 +192,33 @@ class Database:
             if versions == [1]:
                 db.execute("DELETE FROM schema_version")
             db.execute("INSERT OR IGNORE INTO schema_version VALUES(2)")
-            if not db.execute("SELECT 1 FROM templates LIMIT 1").fetchone():
+            has_blog_template = any(json.loads(row[0]).get("target_type") == "DEV_BLOG" for row in db.execute("SELECT data FROM templates WHERE site_id='site-blog'").fetchall())
+            if not has_blog_template:
+                make_blog_default = db.execute("SELECT 1 FROM templates WHERE site_id='site-blog' AND is_default=1 LIMIT 1").fetchone() is None
                 template = {
-                    "template_id": identifier(), "name": "Plantilla inicial del CMS",
-                    "target_type": "DEV_BLOG", "is_default": True, "allow_published_edit": True,
+                    "template_id": identifier(), "name": "Blog Personal",
+                    "target_type": "DEV_BLOG", "is_default": make_blog_default, "allow_published_edit": True,
                     "metadata_contract": [{"field_key": "reading_time", "expected_type": "INT", "is_required": False}],
                     "layout_structure": {"blog": {"accentColor": "#2563eb", "fontFamily": "Inter", "density": "comfortable"}, "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}}, "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]}}, "created_at": now(),
                 }
                 template["site_id"] = "site-blog"
-                db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], "site-blog", 1, json.dumps(template)))
-            if db.execute("SELECT count(*) FROM templates WHERE site_id='site-blog' AND is_default=1").fetchone()[0] != 1:
-                raise RuntimeError("Se requiere exactamente una plantilla predeterminada. Revise la base de datos.")
+                db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], "site-blog", int(make_blog_default), json.dumps(template)))
+            blog_template_row = db.execute("SELECT id,name,data FROM templates WHERE site_id='site-blog' ORDER BY is_default DESC,id").fetchall()
+            blog_template_row = next((row for row in blog_template_row if json.loads(row["data"]).get("target_type") == "DEV_BLOG"), None)
+            if blog_template_row:
+                blog_template = json.loads(blog_template_row["data"])
+                blog_template["allow_published_edit"] = True
+                if db.execute("SELECT count(*) FROM templates WHERE site_id='site-blog' AND is_default=1").fetchone()[0] == 0:
+                    blog_template["is_default"] = True
+                    db.execute("UPDATE templates SET is_default=1 WHERE id=?", (blog_template_row["id"],))
+                blog_template["layout_structure"] = merge_defaults(blog_template.get("layout_structure"), {
+                    "blog": {"accentColor": "#2563eb", "fontFamily": "Inter", "density": "comfortable"},
+                    "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}},
+                    "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]},
+                })
+                if blog_template.get("name") != "Blog Personal" and not db.execute("SELECT 1 FROM templates WHERE site_id='site-blog' AND name='Blog Personal' AND id!=?", (blog_template_row["id"],)).fetchone():
+                    blog_template["name"] = "Blog Personal"
+                db.execute("UPDATE templates SET name=?,data=? WHERE id=?", (blog_template["name"], json.dumps(blog_template, ensure_ascii=False), blog_template_row["id"]))
 
             landing_specs = {
                 "site-portafolio": {
@@ -210,7 +273,7 @@ class Database:
                     has_default = any(item.get("is_default") for item in site_templates)
                     template = {
                         "template_id": identifier(),
-                        "name": "Plantilla base " + ("Landing Profesional" if site_id == "site-portafolio" else "Landing de Producto"),
+                        "name": "Landing Profesional" if site_id == "site-portafolio" else "Landing de Producto",
                         "target_type": spec["content_type"],
                         "is_default": not has_default,
                         "allow_published_edit": True,
@@ -220,6 +283,18 @@ class Database:
                         "site_id": site_id,
                     }
                     db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], site_id, int(template["is_default"]), json.dumps(template, ensure_ascii=False)))
+                base_name = "Landing Profesional" if site_id == "site-portafolio" else "Landing de Producto"
+                template["layout_structure"] = merge_defaults(template.get("layout_structure"), {
+                    "blog": {"accentColor": "#7c3aed" if site_id == "site-portafolio" else "#059669", "fontFamily": "Inter", "density": "comfortable"},
+                    "articleType": {spec["content_type"]: {"maxWidth": "1120px", "showAuthor": False}},
+                    "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "2rem"}, "h3": {"fontSize": "1.25rem"}}, "regions": ["header", "main_canvas", "footer"]},
+                })
+                if template.get("name") != base_name and not db.execute("SELECT 1 FROM templates WHERE site_id=? AND name=? AND id!=?", (site_id, base_name, template["template_id"])).fetchone():
+                    template["name"] = base_name
+                if db.execute("SELECT count(*) FROM templates WHERE site_id=? AND is_default=1", (site_id,)).fetchone()[0] == 0:
+                    template["is_default"] = True
+                    db.execute("UPDATE templates SET is_default=1 WHERE id=?", (template["template_id"],))
+                db.execute("UPDATE templates SET name=?,data=? WHERE id=?", (template["name"], json.dumps(template, ensure_ascii=False), template["template_id"]))
                 # Landing pages are intentionally editable after publication.
                 # Keep existing local/Vercel databases aligned with the policy.
                 for row in db.execute("SELECT id,data FROM templates WHERE site_id=?", (site_id,)).fetchall():
@@ -227,6 +302,8 @@ class Database:
                     if existing_template.get("target_type") == spec["content_type"] and not existing_template.get("allow_published_edit"):
                         existing_template["allow_published_edit"] = True
                         db.execute("UPDATE templates SET data=? WHERE id=?", (json.dumps(existing_template, ensure_ascii=False), row["id"]))
+                        if row["id"] == template["template_id"]:
+                            template["allow_published_edit"] = True
                 for row in db.execute("SELECT id,data FROM documents WHERE site_id=? AND status='PUBLICADO'", (site_id,)).fetchall():
                     existing_document = json.loads(row["data"])
                     frozen = existing_document.get("frozen_template") or {}
@@ -234,7 +311,7 @@ class Database:
                         frozen["allow_published_edit"] = True
                         existing_document["frozen_template"] = frozen
                         db.execute("UPDATE documents SET data=? WHERE id=?", (json.dumps(existing_document, ensure_ascii=False), row["id"]))
-                if not db.execute("SELECT 1 FROM documents WHERE site_id=? LIMIT 1", (site_id,)).fetchone():
+                if not site_has_content_document(db, site_id):
                     canvas_blocks = []
                     for index, (editor_type, text) in enumerate(spec["blocks"], start=1):
                         block_id = identifier()
@@ -252,7 +329,8 @@ class Database:
                             "content_payload": payload,
                             "style_config": {"editor_type": editor_type, "id": f"landing-{index}", "props": {"text": text}},
                         })
-                    doc_id = identifier()
+                    existing_seed = db.execute("SELECT id FROM documents WHERE site_id=? AND slug=?", (site_id, spec["slug"])).fetchone()
+                    doc_id = existing_seed["id"] if existing_seed else identifier()
                     doc = {
                         "document_id": doc_id,
                         "site_id": site_id,
@@ -270,10 +348,13 @@ class Database:
                         "updated_at": now(),
                         "published_at": now(),
                     }
-                    db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, doc["slug"], site_id, doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False)))
+                    if existing_seed:
+                        db.execute("UPDATE documents SET status=?,template_id=?,data=? WHERE id=?", (doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False), doc_id))
+                    else:
+                        db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, doc["slug"], site_id, doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False)))
 
             # A clean Vercel database also needs a real, editable blog document.
-            if not db.execute("SELECT 1 FROM documents WHERE site_id='site-blog' LIMIT 1").fetchone():
+            if not site_has_content_document(db, "site-blog"):
                 blog_templates = [json.loads(row[0]) for row in db.execute("SELECT data FROM templates WHERE site_id='site-blog'",).fetchall()]
                 blog_template = next((item for item in blog_templates if item.get("target_type") == "DEV_BLOG"), None)
                 if blog_template is None:
@@ -297,7 +378,8 @@ class Database:
                         "content_payload": payload,
                         "style_config": {"editor_type": editor_type, "id": f"blog-{index}", "props": {"text": text}},
                     })
-                doc_id = identifier()
+                existing_seed = db.execute("SELECT id FROM documents WHERE site_id='site-blog' AND slug='desarrollo-con-proposito'").fetchone()
+                doc_id = existing_seed["id"] if existing_seed else identifier()
                 document = {
                     "document_id": doc_id, "site_id": "site-blog", "title": "Desarrollo con propósito",
                     "slug": "desarrollo-con-proposito", "content_type": "DEV_BLOG",
@@ -307,7 +389,31 @@ class Database:
                     "canvas_blocks": canvas_blocks, "status": "PUBLICADO", "frozen_template": {key: blog_template[key] for key in ["layout_structure", "metadata_contract", "allow_published_edit"]},
                     "latest_review": None, "updated_at": now(), "published_at": now(),
                 }
-                db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, document["slug"], "site-blog", "PUBLICADO", blog_template["template_id"], json.dumps(document, ensure_ascii=False)))
+                if existing_seed:
+                    db.execute("UPDATE documents SET status='PUBLICADO',template_id=?,data=? WHERE id=?", (blog_template["template_id"], json.dumps(document, ensure_ascii=False), doc_id))
+                else:
+                    db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, document["slug"], "site-blog", "PUBLICADO", blog_template["template_id"], json.dumps(document, ensure_ascii=False)))
+
+            # Repair older seed rows that were created before summary/markdown
+            # were persisted, and keep the three public landing seeds editable.
+            initial_slugs = {"desarrollo-con-proposito", "landing-profesional", "landing-producto"}
+            for row in db.execute("SELECT id,slug,site_id,status,template_id,data FROM documents").fetchall():
+                item = json.loads(row["data"])
+                if item.get("title") and item.get("canvas_blocks"):
+                    metadata = item.get("metadata_values") or {}
+                    item.setdefault("summary", metadata.get("excerpt") or item["title"])
+                    if not item.get("content_markdown"):
+                        item["content_markdown"] = markdown_from_document(item)
+                    if row["slug"] in initial_slugs and row["status"] in {"BORRADOR", "PUBLICADO"}:
+                        template_row = db.execute("SELECT data FROM templates WHERE id=?", (row["template_id"],)).fetchone()
+                        if template_row:
+                            seed_template = json.loads(template_row["data"])
+                            seed_template["allow_published_edit"] = True
+                            if row["status"] == "BORRADOR":
+                                item["status"] = "PUBLICADO"
+                                item["published_at"] = item.get("published_at") or now()
+                            item["frozen_template"] = {key: seed_template[key] for key in ["layout_structure", "metadata_contract", "allow_published_edit"]}
+                    db.execute("UPDATE documents SET status=?,data=? WHERE id=?", (item.get("status", row["status"]), json.dumps(item, ensure_ascii=False), row["id"]))
 
             # Ensure every site has one metric snapshot per day and associate
             # seed snapshots with its editable published document.
@@ -326,21 +432,40 @@ class Database:
 
 
 def ensure_initialized(conn):
-    """Lazily make a database ready before any service transaction uses it."""
+    """Repair missing base rows on access, including warm serverless instances."""
     global _INITIALIZED_DB_PATH
     row = conn.execute("PRAGMA database_list").fetchone()
     path = str(Path(row[2]).resolve()) if row and row[2] else ""
-    if not path:  # SQLite :memory: databases are isolated per connection.
+    if not path:
         return
     with _INIT_LOCK:
         if path in _INITIALIZING_DB_PATHS:
             return
         try:
-            sites_count = conn.execute("SELECT COUNT(*) FROM sites").fetchone()[0]
+            site_ids = {row[0] for row in conn.execute("SELECT id FROM sites").fetchall()}
+            required = {"site-blog", "site-portafolio", "site-producto"}
+            template_types = set()
+            for template_row in conn.execute("SELECT site_id,data FROM templates").fetchall():
+                template_types.add((template_row["site_id"], json.loads(template_row["data"]).get("target_type")))
+            document_sites = set()
+            for document_row in conn.execute("SELECT site_id,data FROM documents").fetchall():
+                document = json.loads(document_row["data"])
+                if (document.get("title", "").strip() and document.get("summary") and document.get("content_markdown")
+                        and isinstance(document.get("canvas_blocks"), list) and document["canvas_blocks"]):
+                    document_sites.add(document_row["site_id"])
+            from datetime import date, timedelta
+            first_day = (date.today() - timedelta(days=6)).isoformat()
+            metric_days = {(row[0], row[1]) for row in conn.execute("SELECT DISTINCT site_id,date FROM metric_snapshots WHERE date>=?", (first_day,)).fetchall()}
+            expected_templates = {("site-blog", "DEV_BLOG"), ("site-portafolio", "LANDING_CV"), ("site-producto", "LANDING_PRODUCT")}
+            database = _DATABASES.get(path) or Database(Path(path))
+            has_admin = not database.admin_password or conn.execute("SELECT 1 FROM users WHERE username=?", (database.admin_username.strip(),)).fetchone() is not None
+            complete = (required <= site_ids and expected_templates <= template_types and required <= document_sites
+                        and len(metric_days & {(site_id, (date.today() - timedelta(days=offset)).isoformat()) for site_id in required for offset in range(7)}) == 21
+                        and has_admin)
         except sqlite3.OperationalError:
-            sites_count = 0
-        if sites_count >= 3 and _INITIALIZED_DB_PATH == path:
+            complete = False
+            database = _DATABASES.get(path) or Database(Path(path))
+        if complete and _INITIALIZED_DB_PATH == path:
             return
-        database = _DATABASES.get(path) or Database(Path(path))
         database.initialize()
         _INITIALIZED_DB_PATH = path

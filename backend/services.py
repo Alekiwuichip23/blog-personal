@@ -189,6 +189,17 @@ class CMS:
             raise Problem(409, "IMMUTABLE_SITE", "El sitio de un documento es inmutable.")
         if item["status"] == "ARCHIVADO":
             raise Problem(409, "ARCHIVED", "ARCHIVADO es terminal e inmutable.")
+        requested_slug = values.get("slug", item["slug"])
+        collision = db.execute("SELECT id FROM documents WHERE site_id=? AND slug=? AND id!=?", (item.get("site_id", "site-blog"), requested_slug, key)).fetchone()
+        if collision:
+            suffix = item["document_id"].replace("-", "")[-8:]
+            base = requested_slug[: max(1, 190 - len(suffix))].rstrip("-")
+            candidate = f"{base}-{suffix}"
+            counter = 2
+            while db.execute("SELECT 1 FROM documents WHERE site_id=? AND slug=? AND id!=?", (item.get("site_id", "site-blog"), candidate, key)).fetchone():
+                candidate = f"{base}-{suffix}-{counter}"
+                counter += 1
+            values = {**values, "slug": candidate}
         if item["status"] == "PUBLICADO":
             if not (item.get("frozen_template") or {}).get("allow_published_edit"):
                 raise Problem(409, "PUBLISHED_IMMUTABLE", "Este artículo ya está publicado y no admite cambios.")
@@ -202,7 +213,7 @@ class CMS:
             validate_binding(db, item)
             save_document(db, item)
             job_id = enqueue(db)
-            return 202, {"document_id": key, "status": "PUBLICADO", "updated_at": item["updated_at"], "recompilation_triggered": True, "job_id": job_id, "site_id": item.get("site_id", "site-blog")}
+            return 200, {"document_id": key, "status": "PUBLICADO", "updated_at": item["updated_at"], "recompilation_triggered": True, "job_id": job_id, "site_id": item.get("site_id", "site-blog")}
         template_id = values.get("template_id", item["template_id"])
         self.compatible_template(db, template_id, item["content_type"], item.get("site_id", "site-blog"))
         values = dict(values)

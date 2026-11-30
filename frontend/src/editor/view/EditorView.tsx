@@ -52,7 +52,7 @@ export function EditorView({
             <span>{STATUS_LABELS[vm.doc.status]}</span>
           </button>
 
-          <span className="save-indicator">{vm.saveLabel}</span>
+          <span className="save-indicator" title={vm.saveError || undefined} aria-label={vm.saveError || vm.saveLabel}>{vm.saveLabel}</span>
           <select className="control-select" value={vm.siteId} onChange={e=>vm.selectSite(e.target.value)} aria-label="Sitio activo">
             {vm.sites.map(site=><option key={site.id} value={site.id}>{site.name}</option>)}
           </select>

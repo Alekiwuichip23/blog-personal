@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -141,11 +142,42 @@ class Auth:
                             path="/admin" if login else "/", max_age=900 if login else self.settings.session_hours * 3600)
 
     def csrf(self, request, session, supplied):
-        origin = request.headers.get("origin")
-        if origin and origin != self.settings.origin:
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        if origin and not self._origin_allowed(origin):
             raise Problem(403, "INVALID_ORIGIN", "Origen no permitido.")
         if not session or not supplied or not secrets.compare_digest(session["csrf"], supplied):
-            raise Problem(403, "INVALID_CSRF", "Token CSRF ausente o inválido. Recarga la página.")
+            raise Problem(403, "INVALID_CSRF", "Token CSRF ausente o inv\u00e1lido. Recarga la p\u00e1gina.")
+
+    def _origin_allowed(self, value):
+        try:
+            parsed = urlsplit(value)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                return False
+            origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+            if origin.lower() == self.settings.origin.lower():
+                return True
+            if os.getenv("VERCEL") != "1":
+                return False
+            host = parsed.hostname.lower().rstrip(".")
+            configured_hosts = {
+                item.lower().rstrip("/").lower().rstrip(".")
+                for item in (os.getenv("VERCEL_URL", ""), os.getenv("VERCEL_PROJECT_PRODUCTION_URL", ""))
+                if item
+            }
+            if host in configured_hosts and host.endswith(".vercel.app"):
+                return True
+            production = os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").lower().rstrip("/").rstrip(".")
+            if production.endswith(".vercel.app"):
+                project_name = production.removesuffix(".vercel.app")
+                if host.endswith(".vercel.app") and (
+                    host == production
+                    or host.startswith(project_name + "-")
+                    or host.endswith("." + production)
+                ):
+                    return True
+            return False
+        except (ValueError, UnicodeError):
+            return False
 
 
 def require_admin(request: Request):

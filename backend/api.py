@@ -113,7 +113,7 @@ def update_document(document_id: UUID7, values: s.DocumentUpdate, request: Reque
     data = values.model_dump(mode="json", exclude_unset=True)
     current = request.app.state.cms.document(str(document_id))
     response = mutation(request, idempotency_key, data, lambda db: request.app.state.cms.update_document(db, str(document_id), data), s.DocumentEdited)
-    if response.status_code == 202:
+    if response.status_code < 300:
         sync_landing_if_local(request, current.get("site_id"))
     return response
 

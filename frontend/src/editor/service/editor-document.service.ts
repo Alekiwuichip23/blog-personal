@@ -455,7 +455,7 @@ import { apiClient } from '@shared/service/api-client.service';
 
 export interface CmsSite { id:string; name:string; site_type:string; }
 export interface CmsTemplate { template_id:string; name:string; site_id:string; target_type:string; }
-export interface CmsDocument { document_id:string; title:string; slug:string; status:string; template_id:string; site_id:string; content_type:string; canvas_blocks:Array<{block_id:string;block_type:string;content_payload:Record<string,any>;style_config?:Record<string,any>|null}>; }
+export interface CmsDocument { document_id:string; title:string; summary?:string|null; content_markdown?:string|null; slug:string; status:string; template_id:string; site_id:string; content_type:string; metadata_values?:Record<string,any>|null; canvas_blocks?:Array<{block_id:string;block_type:string;content_payload:Record<string,any>;style_config?:Record<string,any>|null}>; blocks_json?:unknown; blocks?:unknown; }
 export const editorApi={
  sites:()=>apiClient.get<{items:CmsSite[]}>('/sites'),
  templates:(site:string)=>apiClient.get<{items:CmsTemplate[]}>('/templates?site_id='+encodeURIComponent(site)),

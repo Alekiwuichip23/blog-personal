@@ -21,6 +21,74 @@ import { sharedUtilsService } from '@shared/service/shared-utils.service';
 import { editorApi, type CmsDocument, type CmsSite, type CmsTemplate } from '@editor/service/editor-document.service';
 import { ApiError } from '@shared/service/api-client.service';
 
+const editorBlockTypes = new Set<BlockType>(['paragraph', 'h2', 'h3', 'code', 'callout', 'list', 'quote', 'image', 'divider']);
+
+function markdownToEditorBlocks(markdown: string): EditorBlock[] {
+  const blocks: EditorBlock[] = [];
+  let paragraph: string[] = [];
+  let code: string[] = [];
+  let codeLanguage = 'text';
+  let inCode = false;
+  const flushParagraph = () => {
+    const text = paragraph.join('\n').trim();
+    if (text) blocks.push({ ...editorDocumentService.createBlock('paragraph'), text });
+    paragraph = [];
+  };
+  for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
+    const fence = line.match(/^```([^\s`]*)/);
+    if (fence) {
+      if (inCode) {
+        blocks.push({ ...editorDocumentService.createBlock('code'), code: code.join('\n'), language: codeLanguage });
+        code = []; inCode = false;
+      } else { flushParagraph(); codeLanguage = fence[1] || 'text'; inCode = true; }
+      continue;
+    }
+    if (inCode) { code.push(line); continue; }
+    if (!line.trim()) { flushParagraph(); continue; }
+    const heading = line.match(/^(#{2,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      blocks.push({ ...editorDocumentService.createBlock(heading[1].length === 2 ? 'h2' : 'h3'), text: heading[2].trim() });
+    } else if (/^\s*(?:---+|\*\*\*+)\s*$/.test(line)) {
+      flushParagraph(); blocks.push(editorDocumentService.createBlock('divider'));
+    } else if (/^\s*>/.test(line)) {
+      flushParagraph(); blocks.push({ ...editorDocumentService.createBlock('quote'), text: line.replace(/^\s*>\s?/, '') });
+    } else if (/^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(line)) {
+      flushParagraph(); blocks.push({ ...editorDocumentService.createBlock('list'), text: line.replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, '- ') });
+    } else paragraph.push(line);
+  }
+  if (inCode) blocks.push({ ...editorDocumentService.createBlock('code'), code: code.join('\n'), language: codeLanguage });
+  flushParagraph();
+  return blocks;
+}
+
+function hydrateCanvasBlocks(remote: CmsDocument): EditorBlock[] {
+  let source: unknown;
+  for (let candidate of [remote.canvas_blocks, remote.blocks_json, remote.blocks]) {
+    if (typeof candidate === 'string') { try { candidate = JSON.parse(candidate); } catch { continue; } }
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const serialized = candidate as { canvas_blocks?: unknown; blocks?: unknown; items?: unknown };
+      candidate = serialized.canvas_blocks || serialized.blocks || serialized.items || [];
+    }
+    if (Array.isArray(candidate) && candidate.length) { source = candidate; break; }
+  }
+  if (!Array.isArray(source)) return markdownToEditorBlocks(remote.content_markdown || '');
+  return source.map((raw: Record<string, any>, index: number) => {
+    if (editorBlockTypes.has(raw.type as BlockType)) return { ...raw, id: String(raw.id || raw.block_id || `block-${index}`) } as EditorBlock;
+    const meta = raw.style_config || {};
+    const props = (meta.props || {}) as EditorBlock;
+    const rawType = String(meta.editor_type || '').toLowerCase();
+    const typeMap: Record<string, BlockType> = { paragraph: 'paragraph', h2: 'h2', h3: 'h3', code: 'code', callout: 'callout', list: 'list', quote: 'quote', image: 'image', divider: 'divider', heading: 'h2', rich_text: 'paragraph' };
+    const type = typeMap[rawType] || (raw.block_type === 'CODE' ? 'code' : raw.block_type === 'HEADING' ? 'h2' : 'paragraph');
+    const payload = raw.content_payload || {};
+    const htmlText = typeof payload.html === 'string' ? payload.html.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    return { ...props, id: String(meta.id || raw.block_id || `block-${index}`), type,
+      ...(type !== 'divider' && type !== 'image' ? { text: props.text ?? String(payload.text ?? htmlText) } : {}),
+      ...(type === 'code' ? { code: props.code ?? String(payload.code ?? ''), language: props.language ?? String(payload.language ?? 'text') } : {}),
+    } as EditorBlock;
+  });
+}
+
 export function useEditorViewModel(onNotify: (text: string) => void) {
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
@@ -33,6 +101,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('publish');
   const [saveLabel, setSaveLabel] = useState<string>('● Guardado localmente');
 
+  const [saveError, setSaveError] = useState('');
   const [vpPreset, setVpPreset] = useState<string>('760xauto');
   const [vpWidth, setVpWidth] = useState<string>('760px');
   const [vpHeight, setVpHeight] = useState<string>('auto');
@@ -57,6 +126,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   const documentRequestRef = useRef(0);
   const loadingSiteRef = useRef(true);
   const loadingDocumentRef = useRef(false);
+  const isHydratingRef = useRef(true);
 
   const blankDocument = useCallback((): PostDocument => ({
     ...editorDocumentService.loadDocument(), title: '', slug: '', excerpt: '', blocks: [],
@@ -65,8 +135,10 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   const setDocumentLoading = (value: boolean) => { loadingDocumentRef.current = value; setIsLoadingDocument(value); };
 
   const creatingDocumentRef = useRef(false);
-  const persistNow = useCallback(async (nextDoc: PostDocument) => {
-    if (loadingSiteRef.current || loadingDocumentRef.current || activeSiteRef.current !== siteId || activeDocumentRef.current !== documentId) return;
+  const persistNow = useCallback(async (nextDoc: PostDocument, allowCreate = false) => {
+    if (isHydratingRef.current || loadingSiteRef.current || loadingDocumentRef.current || activeSiteRef.current !== siteId || activeDocumentRef.current !== documentId) return;
+    if (!documentId && !allowCreate) return;
+    if (!nextDoc.title.trim() && nextDoc.blocks.length === 0) return;
     const isCreating = !documentId;
     if (isCreating && !nextDoc.title.trim()) { setSaveLabel('Nuevo documento'); return; }
     if (isCreating && creatingDocumentRef.current) return;
@@ -99,10 +171,14 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
       if (activeSiteRef.current !== siteId || activeDocumentRef.current !== id) return;
       await editorApi.putPresentation(id, {author:nextDoc.author||'Alessandra Beltr\u00e1n',description:nextDoc.excerpt||'',date:nextDoc.date||new Date().toISOString().slice(0,10),categories:nextDoc.category?[nextDoc.category]:[],image:nextDoc.coverImage||'',image_alt:''});
       setSaveLabel('Guardado en SQLite');
+      setSaveError('');
       onNotify('Documento guardado');
     } catch(e) {
+      const message = e instanceof Error ? e.message : 'Error al guardar';
       setSaveLabel('Error al guardar');
-      onNotify(e instanceof Error ? e.message : 'Error al guardar');
+      setSaveError(message);
+      console.error('[CMS] Error al guardar documento', { siteId, documentId: documentId || null, status: e instanceof ApiError ? e.status : undefined, message });
+      onNotify(message);
     } finally {
       if (isCreating) creatingDocumentRef.current = false;
     }
@@ -125,7 +201,8 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     activeSiteRef.current = siteId;
     activeDocumentRef.current = '';
     documentRequestRef.current++;
-    setDocumentLoading(false);
+    isHydratingRef.current = true;
+    setDocumentLoading(true);
     setSiteLoading(true);
     setTemplates([]); setDocuments([]);
     setDoc(blankDocument());
@@ -137,14 +214,18 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
       const siteDocuments = d.items.filter(item => item.site_id === siteId);
       setTemplates(t.items.filter(item => item.site_id === siteId));
       setDocuments(siteDocuments);
-      const first = siteDocuments[0];
+      const first = siteDocuments.find(item => Boolean(item.title?.trim()) && Boolean(item.canvas_blocks?.length || item.blocks_json || item.blocks || item.content_markdown?.trim())) || siteDocuments[0];
       activeDocumentRef.current = first?.document_id || '';
+      isHydratingRef.current = Boolean(first);
+      setDocumentLoading(Boolean(first));
       setDocumentId(first?.document_id || '');
       setSiteLoading(false);
-      if (!first) setDoc(blankDocument());
+      if (!first) { setDoc(blankDocument()); isHydratingRef.current = false; setDocumentLoading(false); }
     }).catch(e=>{
       if (request !== siteRequestRef.current) return;
       setSiteLoading(false);
+      setDocumentLoading(false);
+      isHydratingRef.current = true;
       notifyRef.current(e instanceof Error?e.message:'No se pudo cargar contenido');
     });
     return () => { if (request === siteRequestRef.current) siteRequestRef.current++; };
@@ -156,30 +237,29 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     const requestedSite = siteId;
     activeDocumentRef.current = requestedId;
     if (!requestedId) {
-      setDocumentLoading(false);
+      if (!loadingSiteRef.current) {
+        setDocumentLoading(false);
+        isHydratingRef.current = false;
+      }
       return;
     }
+    isHydratingRef.current = true;
     setDocumentLoading(true);
     void Promise.all([editorApi.get(requestedId),editorApi.getPresentation(requestedId)]).then(([remote,presentation])=>{
       if (request !== documentRequestRef.current || activeSiteRef.current !== requestedSite || activeDocumentRef.current !== requestedId) return;
       if (remote.site_id !== requestedSite) throw new Error('El documento recibido no pertenece al sitio activo.');
-      const blocks = remote.canvas_blocks.map((b,i)=>{
-        const meta = b.style_config || {};
-        const props = (meta.props || {}) as EditorBlock;
-        const rawType = String(meta.editor_type || '').toLowerCase();
-        const typeMap: Record<string, BlockType> = { paragraph:'paragraph', h2:'h2', h3:'h3', code:'code', callout:'callout', list:'list', quote:'quote', image:'image', divider:'divider', heading:'h2', rich_text:'paragraph' };
-        const type = typeMap[rawType] || (b.block_type === 'CODE' ? 'code' : b.block_type === 'HEADING' ? 'h2' : 'paragraph');
-        const payload = b.content_payload || {};
-        const htmlText = typeof payload.html === 'string' ? payload.html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
-        return { ...props, id:String(meta.id || b.block_id || `b${i}`), type,
-          text: props.text ?? String(payload.text ?? htmlText),
-          ...(type === 'code' ? { code: props.code ?? String(payload.code ?? ''), language: props.language ?? String(payload.language ?? 'text') } : {}),
-        } as EditorBlock;
-      });
+      const blocks = hydrateCanvasBlocks(remote);
+      if (!remote.title?.trim() || blocks.length === 0) throw new Error('El documento lleg\u00f3 sin t\u00edtulo o bloques; se conserva para evitar sobrescribirlo.');
       isFirstMount.current = true;
-      setDoc({...blankDocument(),title:remote.title,slug:remote.slug,status:remote.status==='PUBLICADO'?'published':remote.status==='EN_REVISION'?'review':'draft',author:presentation.author,date:presentation.date,excerpt:presentation.description,category:presentation.categories[0]||'',coverImage:presentation.image,blocks});
+      setDoc({...blankDocument(),title:remote.title,slug:remote.slug,status:remote.status==='PUBLICADO'?'published':remote.status==='EN_REVISION'?'review':'draft',author:presentation.author,date:presentation.date,excerpt:remote.summary || remote.metadata_values?.excerpt || presentation.description,category:presentation.categories[0]||'',coverImage:presentation.image,blocks});
+      setSaveError('');
+      isHydratingRef.current = false;
     }).catch(e=>{
-      if (request === documentRequestRef.current && activeSiteRef.current === requestedSite) notifyRef.current(e instanceof Error?e.message:'No se pudo cargar el documento');
+      if (request === documentRequestRef.current && activeSiteRef.current === requestedSite) {
+        const message = e instanceof Error ? e.message : 'No se pudo cargar el documento';
+        console.error('[CMS] Error al hidratar documento', { documentId: requestedId, siteId: requestedSite, message });
+        notifyRef.current(message);
+      }
     }).finally(()=>{
       if (request === documentRequestRef.current && activeDocumentRef.current === requestedId) setDocumentLoading(false);
     });
@@ -191,7 +271,8 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   }, [doc.typography]);
 
   useEffect(() => {
-    if (loadingSiteRef.current || loadingDocumentRef.current) return;
+    if (isHydratingRef.current || loadingSiteRef.current || loadingDocumentRef.current || !documentId) return;
+    if (!doc.title.trim() && doc.blocks.length === 0) return;
     if (isFirstMount.current) {
       isFirstMount.current = false;
       return;
@@ -209,13 +290,13 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [doc, persistNow]);
+  }, [doc, persistNow, documentId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        persistNow(doc);
+        persistNow(doc, true);
         onNotify('Borrador guardado');
       }
     };
@@ -263,7 +344,8 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     siteRequestRef.current++;
     documentRequestRef.current++;
     setSiteLoading(true);
-    setDocumentLoading(false);
+    setDocumentLoading(true);
+    isHydratingRef.current = true;
     isFirstMount.current = true;
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     creatingDocumentRef.current = false;
@@ -275,12 +357,15 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
   const selectDocument = useCallback((nextDocumentId: string) => {
     if (nextDocumentId === activeDocumentRef.current) return;
     activeDocumentRef.current = nextDocumentId;
+    isHydratingRef.current = Boolean(nextDocumentId);
     documentRequestRef.current++;
+    setSaveError('');
     isFirstMount.current = true;
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     setDocumentLoading(Boolean(nextDocumentId));
     setDocumentId(nextDocumentId);
-    if (!nextDocumentId) setDoc(blankDocument());
+    setDoc(blankDocument());
+    if (!nextDocumentId) isHydratingRef.current = false;
   }, [blankDocument]);
 
   const cycleStatus = useCallback(() => {
@@ -305,6 +390,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     activeDocumentRef.current = '';
     documentRequestRef.current++;
     setDocumentLoading(false);
+    isHydratingRef.current = false;
     isFirstMount.current = true;
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     setDocumentId('');
@@ -335,6 +421,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     activeDocumentRef.current = '';
     documentRequestRef.current++;
     setDocumentLoading(false);
+    isHydratingRef.current = false;
     isFirstMount.current = true;
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     setDocumentId('');
@@ -642,7 +729,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
 
   return {
     sites, siteId, setSiteId, templates, documents, documentId, setDocumentId, selectSite, selectDocument, isLoadingSiteContent, isLoadingDocument,
-    saveDocument: () => persistNow(doc),
+    saveDocument: () => persistNow(doc, true),
     submitReview: async () => { if (documentId) { await editorApi.review(documentId); onNotify('Enviado a revisión'); } },
     archiveDocument: async () => { if (documentId) { await editorApi.archive(documentId); onNotify('Documento archivado'); } },
     
@@ -655,6 +742,7 @@ export function useEditorViewModel(onNotify: (text: string) => void) {
     sidebarTab,
     setSidebarTab,
     saveLabel,
+    saveError,
     stats,
     headings,
     allProseFonts,

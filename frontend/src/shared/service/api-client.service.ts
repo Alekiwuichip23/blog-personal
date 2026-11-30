@@ -1,6 +1,26 @@
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) { super(message); this.name = 'ApiError'; this.status = status; }
+  code?: string;
+  constructor(message: string, status: number, code?: string) { super(message); this.name = 'ApiError'; this.status = status; this.code = code; }
+}
+
+function serverError(body: unknown, status: number): { message: string; code?: string } {
+  if (typeof body === 'object' && body !== null && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string') return { message: detail };
+    if (Array.isArray(detail)) {
+      return { message: detail.map((item) => {
+        if (typeof item !== 'object' || item === null) return String(item);
+        const error = item as { loc?: unknown[]; msg?: unknown };
+        return `${Array.isArray(error.loc) ? error.loc.join('.') + ': ' : ''}${String(error.msg || 'Solicitud inválida')}`;
+      }).join('; ') };
+    }
+    if (typeof detail === 'object' && detail !== null) {
+      const error = detail as { message?: unknown; code?: unknown };
+      return { message: typeof error.message === 'string' ? error.message : `Error HTTP ${status}`, code: typeof error.code === 'string' ? error.code : undefined };
+    }
+  }
+  return { message: typeof body === 'string' && body ? body : `Error HTTP ${status}` };
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -19,8 +39,8 @@ export const apiClient = {
     let body: unknown = null;
     if (raw) { try { body = JSON.parse(raw); } catch { body = raw; } }
     if (!response.ok) {
-      const detail = typeof body === 'object' && body !== null && 'detail' in body ? String((body as {detail: unknown}).detail) : `Error HTTP ${response.status}`;
-      throw new ApiError(detail, response.status);
+      const error = serverError(body, response.status);
+      throw new ApiError(error.message, response.status, error.code);
     }
     return body as T;
   },
