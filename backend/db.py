@@ -6,6 +6,12 @@ import secrets
 import sqlite3
 import time
 import uuid
+from threading import RLock
+
+_INITIALIZED_DB_PATH = None
+_INITIALIZING_DB_PATHS = set()
+_INIT_LOCK = RLock()
+_DATABASES = {}
 
 
 def identifier():
@@ -23,14 +29,19 @@ def now():
 
 
 class Database:
-    def __init__(self, path: Path):
-        self.path = path
+    def __init__(self, path: Path, admin_username="admin", admin_password=""):
+        self.path = Path(path)
+        self.admin_username = admin_username
+        self.admin_password = admin_password
+        _DATABASES[str(self.path.resolve())] = self
 
     @contextmanager
     def transaction(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.path, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
+        ensure_initialized(connection)
         connection.execute("BEGIN IMMEDIATE")
         try:
             yield connection
@@ -42,6 +53,23 @@ class Database:
             connection.close()
 
     def initialize(self):
+        global _INITIALIZED_DB_PATH
+        resolved_path = str(self.path.resolve())
+        with _INIT_LOCK:
+            if resolved_path in _INITIALIZING_DB_PATHS:
+                return
+            _INITIALIZING_DB_PATHS.add(resolved_path)
+        try:
+            self._initialize_schema()
+        except Exception:
+            raise
+        else:
+            _INITIALIZED_DB_PATH = resolved_path
+        finally:
+            with _INIT_LOCK:
+                _INITIALIZING_DB_PATHS.discard(resolved_path)
+
+    def _initialize_schema(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.transaction() as db:
             statements = [
@@ -62,6 +90,11 @@ class Database:
             ]
             for statement in statements:
                 db.execute(statement)
+            admin_name = self.admin_username.strip()
+            if (admin_name and len(admin_name) <= 100 and 12 <= len(self.admin_password) <= 256
+                    and not db.execute("SELECT 1 FROM users WHERE username=?", (admin_name,)).fetchone()):
+                from argon2 import PasswordHasher
+                db.execute("INSERT INTO users VALUES(?,?,?,'admin')", (identifier(), admin_name, PasswordHasher().hash(self.admin_password)))
             seeded_sites = [("site-blog", "blog-personal", "Blog Personal", "DEV_BLOG", "#2563eb"), ("site-portafolio", "landing-profesional", "Landing Profesional", "LANDING_CV", "#7c3aed"), ("site-producto", "landing-producto", "Landing de Producto", "LANDING_PRODUCT", "#059669")]
             if not db.execute("SELECT 1 FROM sites LIMIT 1").fetchone():
                 for site_id, slug, name, site_type, color in seeded_sites:
@@ -115,9 +148,9 @@ class Database:
             if not db.execute("SELECT 1 FROM templates LIMIT 1").fetchone():
                 template = {
                     "template_id": identifier(), "name": "Plantilla inicial del CMS",
-                    "target_type": "DEV_BLOG", "is_default": True, "allow_published_edit": False,
+                    "target_type": "DEV_BLOG", "is_default": True, "allow_published_edit": True,
                     "metadata_contract": [{"field_key": "reading_time", "expected_type": "INT", "is_required": False}],
-                    "layout_structure": {"regions": ["header", "main_canvas", "footer"]}, "created_at": now(),
+                    "layout_structure": {"blog": {"accentColor": "#2563eb", "fontFamily": "Inter", "density": "comfortable"}, "articleType": {"DEV_BLOG": {"maxWidth": "760px", "showAuthor": True}}, "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "1.5rem"}}, "regions": ["header", "main_canvas", "footer"]}}, "created_at": now(),
                 }
                 template["site_id"] = "site-blog"
                 db.execute("INSERT INTO templates VALUES(?,?,?,?,?)", (template["template_id"], template["name"], "site-blog", 1, json.dumps(template)))
@@ -182,7 +215,7 @@ class Database:
                         "is_default": not has_default,
                         "allow_published_edit": True,
                         "metadata_contract": [{"field_key": "reading_time", "expected_type": "INT", "is_required": False}],
-                        "layout_structure": {"regions": ["header", "main_canvas", "footer"]},
+                        "layout_structure": {"blog": {"accentColor": "#7c3aed" if site_id == "site-portafolio" else "#059669", "fontFamily": "Inter", "density": "comfortable"}, "articleType": {spec["content_type"]: {"maxWidth": "1120px", "showAuthor": False}}, "canvas": {"blocks": {"paragraph": {"fontSize": "1rem"}, "h2": {"fontSize": "2rem"}, "h3": {"fontSize": "1.25rem"}}, "regions": ["header", "main_canvas", "footer"]}},
                         "created_at": now(),
                         "site_id": site_id,
                     }
@@ -227,13 +260,15 @@ class Database:
                         "slug": spec["slug"],
                         "content_type": spec["content_type"],
                         "template_id": template["template_id"],
+                        "summary": "Contenido inicial editable de la landing.",
+                        "content_markdown": "\n\n".join((f"## {text}" if kind == "h2" else f"### {text}" if kind == "h3" else text) for kind, text in spec["blocks"]),
                         "metadata_values": {"excerpt": "Contenido inicial editable de la landing."},
                         "canvas_blocks": canvas_blocks,
-                        "status": "BORRADOR",
-                        "frozen_template": None,
+                        "status": "PUBLICADO",
+                        "frozen_template": {key: template[key] for key in ["layout_structure", "metadata_contract", "allow_published_edit"]},
                         "latest_review": None,
                         "updated_at": now(),
-                        "published_at": None,
+                        "published_at": now(),
                     }
                     db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, doc["slug"], site_id, doc["status"], template["template_id"], json.dumps(doc, ensure_ascii=False)))
 
@@ -266,8 +301,46 @@ class Database:
                 document = {
                     "document_id": doc_id, "site_id": "site-blog", "title": "Desarrollo con propósito",
                     "slug": "desarrollo-con-proposito", "content_type": "DEV_BLOG",
-                    "template_id": blog_template["template_id"], "metadata_values": {"excerpt": blog_content[1][1]},
-                    "canvas_blocks": canvas_blocks, "status": "BORRADOR", "frozen_template": None,
-                    "latest_review": None, "updated_at": now(), "published_at": None,
+                    "template_id": blog_template["template_id"], "summary": blog_content[1][1],
+                    "content_markdown": "\n\n".join((f"## {text}" if kind == "h2" else text) for kind, text in blog_content),
+                    "metadata_values": {"excerpt": blog_content[1][1]},
+                    "canvas_blocks": canvas_blocks, "status": "PUBLICADO", "frozen_template": {key: blog_template[key] for key in ["layout_structure", "metadata_contract", "allow_published_edit"]},
+                    "latest_review": None, "updated_at": now(), "published_at": now(),
                 }
-                db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, document["slug"], "site-blog", "BORRADOR", blog_template["template_id"], json.dumps(document, ensure_ascii=False)))
+                db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (doc_id, document["slug"], "site-blog", "PUBLICADO", blog_template["template_id"], json.dumps(document, ensure_ascii=False)))
+
+            # Ensure every site has one metric snapshot per day and associate
+            # seed snapshots with its editable published document.
+            from datetime import date, timedelta
+            for position, site in enumerate(db.execute("SELECT id FROM sites WHERE is_active=1 ORDER BY id").fetchall()):
+                document = db.execute("SELECT id FROM documents WHERE site_id=? AND status='PUBLICADO' ORDER BY id LIMIT 1", (site["id"],)).fetchone()
+                for day in range(7):
+                    stamp = (date.today() - timedelta(days=6-day)).isoformat()
+                    existing = db.execute("SELECT id FROM metric_snapshots WHERE site_id=? AND date=? LIMIT 1", (site["id"], stamp)).fetchone()
+                    if existing:
+                        if document:
+                            db.execute("UPDATE metric_snapshots SET document_id=COALESCE(document_id,?) WHERE site_id=? AND date=?", (document["id"], site["id"], stamp))
+                    else:
+                        views = 420 + position * 170 + day * 37
+                        db.execute("INSERT INTO metric_snapshots VALUES(?,?,?,?,?,?,?)", (identifier(), site["id"], document["id"] if document else None, stamp, views, int(views * .72), 210.0 + position * 35 + day * 2))
+
+
+def ensure_initialized(conn):
+    """Lazily make a database ready before any service transaction uses it."""
+    global _INITIALIZED_DB_PATH
+    row = conn.execute("PRAGMA database_list").fetchone()
+    path = str(Path(row[2]).resolve()) if row and row[2] else ""
+    if not path:  # SQLite :memory: databases are isolated per connection.
+        return
+    with _INIT_LOCK:
+        if path in _INITIALIZING_DB_PATHS:
+            return
+        try:
+            sites_count = conn.execute("SELECT COUNT(*) FROM sites").fetchone()[0]
+        except sqlite3.OperationalError:
+            sites_count = 0
+        if sites_count >= 3 and _INITIALIZED_DB_PATH == path:
+            return
+        database = _DATABASES.get(path) or Database(Path(path))
+        database.initialize()
+        _INITIALIZED_DB_PATH = path

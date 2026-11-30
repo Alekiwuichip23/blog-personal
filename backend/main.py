@@ -21,7 +21,7 @@ PROJECT_ROOT = BACKEND_ROOT.parent
 
 def create_app(settings=None):
     settings = settings or Settings.from_environment()
-    database = Database(settings.database)
+    database = Database(settings.database, settings.admin_username, settings.admin_password)
 
     @asynccontextmanager
     async def lifespan(app):

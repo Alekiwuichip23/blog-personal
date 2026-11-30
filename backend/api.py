@@ -46,6 +46,29 @@ def dashboard_summary(request: Request, site_id: str | None = None, period: s.Li
     return request.app.state.cms.dashboard_summary(site_id, period)
 
 
+@router.get("/metrics", responses=errors, tags=["Dashboard"])
+def metrics_summary(request: Request, days: int = Query(7, ge=1, le=90), site_id: str | None = None):
+    from datetime import date, timedelta
+    start = (date.today() - timedelta(days=days - 1)).isoformat()
+    with request.app.state.database.transaction() as db:
+        sites = db.execute("SELECT id,name FROM sites WHERE is_active=1" + (" AND id=?" if site_id else "") + " ORDER BY created_at,id", ([site_id] if site_id else [])).fetchall()
+        items = []
+        total_views = total_unique = 0
+        for site in sites:
+            rows = db.execute("SELECT date,SUM(views) views,SUM(unique_visitors) unique_visitors,AVG(avg_dwell_time_sec) avg_dwell_time_sec FROM metric_snapshots WHERE site_id=? AND date>=? GROUP BY date ORDER BY date", (site["id"], start)).fetchall()
+            site_views = sum(row["views"] for row in rows)
+            site_unique = sum(row["unique_visitors"] for row in rows)
+            total_views += site_views
+            total_unique += site_unique
+            items.append({"site_id": site["id"], "name": site["name"], "views": site_views, "unique_visitors": site_unique, "history": [dict(row) for row in rows]})
+    return {
+        "days": days,
+        "total_views": total_views,
+        "unique_visitors": total_unique,
+        "items": items,
+    }
+
+
 @router.post("/templates", response_model=s.TemplateCreated, status_code=201, responses=errors, tags=["Plantillas"])
 def create_template(values: s.TemplateCreate, request: Request, idempotency_key: str | None = Header(default=None)):
     data = values.model_dump(mode="json")

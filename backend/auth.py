@@ -1,4 +1,8 @@
 import hashlib
+import base64
+import hmac
+import json
+import os
 import secrets
 import time
 
@@ -36,15 +40,73 @@ class Auth:
             return None
         with self.database.transaction() as db:
             row = db.execute("SELECT sessions.*, users.username,users.role FROM sessions LEFT JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?", (digest(token), time.time())).fetchone()
-            return dict(row) if row else None
+            if row:
+                return dict(row)
+            if os.getenv("VERCEL") != "1":
+                return None
+            payload = self._verify_serverless_token(token)
+            if not payload:
+                return None
+            if payload.get("u") is None:
+                return {"token_hash": digest(token), "user_id": None, "csrf": payload["c"], "expires": payload["e"], "username": None, "role": None}
+            user = db.execute("SELECT id,username,role FROM users WHERE username=?", (payload["u"],)).fetchone()
+            if not user or user["role"] != "admin":
+                return None
+            return {"token_hash": digest(token), "user_id": user["id"], "csrf": payload["c"], "expires": payload["e"], "username": user["username"], "role": user["role"]}
 
     def issue(self, user_id=None):
-        token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(32)
         ttl = self.settings.session_hours * 3600 if user_id else 900
         with self.database.transaction() as db:
+            username = None
+            if user_id:
+                user = db.execute("SELECT username FROM users WHERE id=? AND role='admin'", (user_id,)).fetchone()
+                if not user:
+                    raise ValueError("La cuenta administrativa no existe.")
+                username = user["username"]
+            expires = time.time() + ttl
+            token = self._signed_serverless_token(username, csrf, expires) if os.getenv("VERCEL") == "1" else secrets.token_urlsafe(32)
             db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
-            db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(token), user_id, csrf, time.time() + ttl))
+            db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(token), user_id, csrf, expires))
         return token, csrf
+
+    def _session_secret(self):
+        configured = os.getenv("CMS_SESSION_SECRET") or self.settings.admin_password
+        if not configured:
+            return None
+        return hashlib.sha256(("inkstack-session-v1:" + configured).encode()).digest()
+
+    @staticmethod
+    def _b64encode(value):
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    @staticmethod
+    def _b64decode(value):
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+    def _signed_serverless_token(self, username, csrf, expires):
+        secret = self._session_secret()
+        if not secret:
+            raise RuntimeError("Configura CMS_SESSION_SECRET o CMS_ADMIN_PASSWORD para firmar sesiones en Vercel.")
+        body = self._b64encode(json.dumps({"u": username, "c": csrf, "e": int(expires), "n": secrets.token_urlsafe(12)}, separators=(",", ":")).encode())
+        signature = self._b64encode(hmac.new(secret, body.encode(), hashlib.sha256).digest())
+        return f"v1.{body}.{signature}"
+
+    def _verify_serverless_token(self, token):
+        secret = self._session_secret()
+        if not secret:
+            return None
+        try:
+            version, body, signature = token.split(".", 2)
+            expected = self._b64encode(hmac.new(secret, body.encode(), hashlib.sha256).digest())
+            if version != "v1" or not hmac.compare_digest(signature, expected):
+                return None
+            payload = json.loads(self._b64decode(body))
+            if not isinstance(payload, dict) or not isinstance(payload.get("c"), str) or payload.get("e", 0) <= time.time():
+                return None
+            return payload
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return None
 
     def invalidate(self, token):
         if token:

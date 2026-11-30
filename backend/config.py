@@ -75,6 +75,6 @@ class Settings:
             callback_token=os.getenv("CMS_AGENT_CALLBACK_TOKEN", ""),
             preview_url=os.getenv("CMS_PREVIEW_URL", ""), preview_token=os.getenv("CMS_PREVIEW_TOKEN", ""),
             metrics_url=os.getenv("CMS_METRICS_URL", ""), metrics_token=os.getenv("CMS_METRICS_TOKEN", ""),
-            admin_username=os.getenv("CMS_ADMIN_USERNAME", "admin"),
+            admin_username=os.getenv("CMS_ADMIN_USER", os.getenv("CMS_ADMIN_USERNAME", "admin")),
             admin_password=os.getenv("CMS_ADMIN_PASSWORD", ""),
         )

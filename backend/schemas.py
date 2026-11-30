@@ -160,6 +160,8 @@ class DocumentCreated(BaseModel):
 
 class DocumentView(DocumentCreated):
     title: str
+    summary: str | None = None
+    content_markdown: str | None = None
     content_type: ContentType
     frozen_template: dict[str, Any] | None = None
     metadata_values: dict[str, Any] | None = None

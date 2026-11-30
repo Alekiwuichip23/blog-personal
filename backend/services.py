@@ -190,7 +190,7 @@ class CMS:
         if item["status"] == "ARCHIVADO":
             raise Problem(409, "ARCHIVED", "ARCHIVADO es terminal e inmutable.")
         if item["status"] == "PUBLICADO":
-            if item["content_type"] == "DEV_BLOG" or not (item.get("frozen_template") or {}).get("allow_published_edit"):
+            if not (item.get("frozen_template") or {}).get("allow_published_edit"):
                 raise Problem(409, "PUBLISHED_IMMUTABLE", "Este artículo ya está publicado y no admite cambios.")
             if values.get("template_id", item["template_id"]) != item["template_id"]:
                 raise Problem(409, "FROZEN_TEMPLATE", "Una publicación conserva su plantilla congelada.")
