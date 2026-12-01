@@ -66,8 +66,8 @@ export function AppShell({
             <div className="brand-icon">&lt;/&gt;</div>
             {!navCollapsed && (
               <div className="app-nav-brand-text">
-                <strong>InkStack</strong>
-                <span>CMS Studio</span>
+                <strong>Trazo Studio</strong>
+                <span>Panel administrativo</span>
               </div>
             )}
           </div>

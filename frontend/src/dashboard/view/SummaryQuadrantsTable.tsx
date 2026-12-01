@@ -127,7 +127,7 @@ export function SummaryQuadrantsTable({
                     <h2 className="summary-block-title">
                       <span
                         className="color-dot"
-                        style={{ background: focusSite?.color || '#2563eb' }}
+                        style={{ background: focusSite?.color || '#059669' }}
                       />
                       <span>
                         {focusSite

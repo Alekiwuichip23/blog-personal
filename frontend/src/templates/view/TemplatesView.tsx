@@ -51,7 +51,7 @@ export function TemplatesView({
             <div className="brand-icon">
               <IconLayers size={15} />
             </div>
-            <span>InkStack Plantillas</span>
+            <span>Trazo Studio · Plantillas</span>
           </div>
 
           {canRenderEditor ? (

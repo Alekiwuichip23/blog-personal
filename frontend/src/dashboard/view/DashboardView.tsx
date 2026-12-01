@@ -33,7 +33,7 @@ export function DashboardView({
             <div className="brand-icon">
               <IconChartBar size={15} />
             </div>
-            <span>InkStack Analytics</span>
+            <span>Trazo Analítica</span>
           </div>
 
           <div className="site-selector-wrap">

@@ -112,7 +112,7 @@
 .app-nav-item.active {
   background: var(--accent-soft);
   color: var(--accent);
-  border-color: rgba(37, 99, 235, 0.25);
+  border-color: rgba(5, 150, 105, 0.25);
 }
 
 .app-nav-item-label {

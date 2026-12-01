@@ -29,7 +29,7 @@ export const TEMPLATES_STORAGE_KEY = 'inkstack_templates_mvvm_v1';
 export const ASSIGNMENTS_STORAGE_KEY = 'inkstack_template_assignments_v1';
 
 export const BLOG_PROFILES: BlogProfile[] = [
-  { id: 'site-blog', name: 'Blog Personal', domain: 'blog-personal', color: '#2563eb', tagline: 'DEV_BLOG' },
+  { id: 'site-blog', name: 'Blog Personal', domain: 'blog-personal', color: '#059669', tagline: 'DEV_BLOG' },
   { id: 'site-portafolio', name: 'Landing Profesional', domain: 'landing-profesional', color: '#7c3aed', tagline: 'LANDING_CV' },
   { id: 'site-producto', name: 'Landing de Producto', domain: 'landing-producto', color: '#059669', tagline: 'LANDING_PRODUCT' },
 ];
@@ -181,7 +181,7 @@ export const BLOG_AESTHETIC_PRESETS: Record<
     description: 'Lienzo limpio, contraste sereno y jerarquía tipográfica clásica.',
     layer: {
       preset: 'editorial-minimal',
-      accentColor: '#2563eb',
+      accentColor: '#059669',
       surfaceBg: '#ffffff',
       surfaceSubtle: '#f4f6fa',
       textPrimary: '#111827',
@@ -295,7 +295,7 @@ export function createInitialTemplates(): AestheticTemplate[] {
           recommendedBlocks: ['h2', 'paragraph', 'code', 'callout', 'list'],
         },
         'deep-dive': {
-          accentColor: '#1d4ed8',
+          accentColor: '#047857',
           contentMaxWidth: 840,
           headingFont: BUILTIN_PROSE_FONTS[2].value,
           headerStyle: 'banner',

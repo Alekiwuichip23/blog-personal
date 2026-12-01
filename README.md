@@ -2,6 +2,15 @@
 
 Proyecto personal de **Alessandra Beltrán** ([GitHub: Alekiwuichip23](https://github.com/Alekiwuichip23)). Reúne el blog técnico, dos sitios públicos especializados y **Trazo Studio**, un CMS multi-sitio con analítica y una interfaz en verde esmeralda.
 
+## 🌐 Enlaces de Despliegue y API REST
+
+- **Sitio Principal (Blog Quarto):** [https://blog-personal-d8so.vercel.app/](https://blog-personal-d8so.vercel.app/)
+- **Landing Profesional:** [https://blog-personal-d8so.vercel.app/portafolio/](https://blog-personal-d8so.vercel.app/portafolio/)
+- **Landing de Producto (Trazo Studio):** [https://blog-personal-d8so.vercel.app/producto/](https://blog-personal-d8so.vercel.app/producto/)
+- **Panel Administrativo (CMS):** [https://blog-personal-d8so.vercel.app/admin/](https://blog-personal-d8so.vercel.app/admin/)
+- **API REST (Base URL):** `[https://blog-personal-d8so.vercel.app/api/v1](https://blog-personal-d8so.vercel.app/api/v1)`
+- **Documentación Interactiva de la API (Swagger):** [https://blog-personal-d8so.vercel.app/docs](https://blog-personal-d8so.vercel.app/docs)
+
 ## Sitios y rutas
 
 | Sitio | Producción | Entorno local |

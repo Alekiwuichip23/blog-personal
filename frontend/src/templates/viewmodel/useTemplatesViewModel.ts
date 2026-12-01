@@ -38,7 +38,7 @@ export function useTemplatesViewModel(onNotify: (text: string) => void) {
   const [assignments, setAssignments] = useState<BlogScenarioAssignment[]>(() =>
     templatesService.loadAssignments(),
   );
-  useEffect(()=>{void templateSites().then(r=>{if(r.items.length){BLOG_PROFILES.splice(0,BLOG_PROFILES.length,...r.items.map(s=>({id:s.id,name:s.name,domain:s.domain||s.slug,color:s.color||'#2563eb',tagline:s.site_type})));setSelectedBlogId(current=>r.items.some(site=>site.id===current)?current:r.items[0].id);}}).catch(e=>onNotify(e instanceof Error?e.message:'No se pudieron cargar sitios'));},[onNotify]);
+  useEffect(()=>{void templateSites().then(r=>{if(r.items.length){BLOG_PROFILES.splice(0,BLOG_PROFILES.length,...r.items.map(s=>({id:s.id,name:s.name,domain:s.domain||s.slug,color:s.color||'#059669',tagline:s.site_type})));setSelectedBlogId(current=>r.items.some(site=>site.id===current)?current:r.items[0].id);}}).catch(e=>onNotify(e instanceof Error?e.message:'No se pudieron cargar sitios'));},[onNotify]);
 
   const [screenMode, setScreenMode] = useState<TemplateScreenMode>('admin');
   const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>('active');
@@ -102,7 +102,7 @@ export function useTemplatesViewModel(onNotify: (text: string) => void) {
   }, [templates, statusFilter, blogFilterId, searchQuery]);
 
   const activeBlogProfile = useMemo(
-    () => BLOG_PROFILES.find((b) => b.id === selectedBlogId) || {id:selectedBlogId,name:selectedBlogId,domain:selectedBlogId,color:'#2563eb',tagline:'DEV_BLOG'},
+    () => BLOG_PROFILES.find((b) => b.id === selectedBlogId) || {id:selectedBlogId,name:selectedBlogId,domain:selectedBlogId,color:'#059669',tagline:'DEV_BLOG'},
     [selectedBlogId],
   );
 

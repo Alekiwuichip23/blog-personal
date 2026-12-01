@@ -37,7 +37,7 @@ export function EditorView({
             <div className="brand-icon">
               <IconFileEdit size={15} />
             </div>
-            <span>InkStack CMS</span>
+            <span>Trazo Studio</span>
           </div>
 
           <button
