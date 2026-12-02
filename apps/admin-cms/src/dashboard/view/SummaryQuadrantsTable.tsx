@@ -25,7 +25,7 @@ export function SummaryQuadrantsTable({
   const isFiltered = selectedSiteId !== 'all';
 
   return (
-    <section>
+    <section className="dashboard-table-scroll">
       <table className="summary-table" aria-label="Resumen de métricas en 2 bloques por cuadrantes">
         <tbody>
           <tr>

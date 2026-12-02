@@ -1,4 +1,6 @@
 .dashboard-container {
+  width: 100%;
+  min-width: 0;
   max-width: 1360px;
   margin: 0 auto;
   padding: 22px 24px 48px;
@@ -461,12 +463,21 @@
   background: var(--bg-surface);
 }
 
-.table-wrap {
+.table-wrap,
+.dashboard-table-scroll {
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dashboard-table-scroll {
+  overflow: visible;
 }
 
 .ranking-table {
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: 13.5px;
 }
@@ -588,6 +599,11 @@
 }
 
 @media (max-width: 1020px) {
+  .summary-table {
+    width: 100%;
+    margin: 0;
+    border-spacing: 0;
+  }
   .summary-table,
   .summary-table tbody,
   .summary-table tr {
@@ -623,5 +639,13 @@
   }
   .dashboard-container {
     padding: 14px 14px 40px;
+  }
+  .summary-table {
+    width: 100%;
+    margin: 0;
+    border-spacing: 0;
+  }
+  .summary-block {
+    padding: 16px 14px;
   }
 }

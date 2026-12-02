@@ -61,6 +61,7 @@ website:
       </div>
 format:
   html:
+    charset: "utf-8"
     theme: [cosmo, styles.scss]
     toc: false
     anchor-sections: true

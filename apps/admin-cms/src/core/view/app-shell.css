@@ -166,25 +166,98 @@
   flex-direction: column;
 }
 
+
+.app-mobile-topbar,
+.app-mobile-nav-backdrop {
+  display: none;
+}
+
 @media (max-width: 760px) {
-  .app-nav-sidebar {
-    width: 64px;
+  .app-shell-layout {
+    display: block;
+    min-height: 100vh;
   }
 
-  .app-nav-brand-text,
-  .app-nav-section-label,
-  .app-nav-item-label,
-  .app-nav-external-icon {
+  .app-mobile-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 55;
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px;
+    color: var(--text-primary);
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .app-mobile-menu-button {
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text-primary);
+    background: var(--bg-subtle);
+    cursor: pointer;
+  }
+
+  .app-mobile-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: rgba(15, 23, 42, 0.42);
+  }
+
+  .app-nav-sidebar,
+  .app-shell-layout.nav-collapsed .app-nav-sidebar {
     display: none;
+    position: fixed;
+    z-index: 70;
+    inset: 0 auto 0 0;
+    width: min(300px, 84vw);
+    height: 100dvh;
+    overflow-y: auto;
+    box-shadow: 16px 0 40px rgba(15, 23, 42, 0.18);
   }
 
-  .app-nav-top {
-    flex-direction: column;
-    padding: 8px 6px;
+  .app-nav-sidebar.mobile-open {
+    display: flex;
   }
 
-  .app-nav-item {
-    justify-content: center;
-    padding: 10px;
+  .app-shell-layout.nav-collapsed .app-nav-top {
+    flex-direction: row;
+    padding: 10px 12px;
+  }
+
+  .app-shell-layout.nav-collapsed .app-nav-item {
+    justify-content: flex-start;
+    padding: 9px 11px;
+  }
+
+  .app-shell-layout .app-nav-brand-text,
+  .app-shell-layout .app-nav-section-label,
+  .app-shell-layout .app-nav-item-label,
+  .app-shell-layout .app-nav-external-icon {
+    display: initial;
+  }
+
+  .app-shell-layout .app-nav-brand-text {
+    display: flex;
+  }
+
+  .app-shell-layout .app-nav-live-sites {
+    margin-top: auto;
+  }
+
+  .app-shell-main {
+    width: 100%;
+    min-height: calc(100vh - var(--topbar-h));
   }
 }

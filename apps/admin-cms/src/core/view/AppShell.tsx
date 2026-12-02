@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Briefcase, ExternalLink, FileText, Globe, Package } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Briefcase, ExternalLink, FileText, Globe, Menu, Package, X } from 'lucide-react';
 import '@core/view/app-shell.css';
 import { HoverTooltipOverlay } from '@shared/view/HoverTooltipOverlay';
 import { ToastStack } from '@shared/view/ToastStack';
@@ -66,9 +66,41 @@ export function AppShell({
   onToggleNavCollapsed,
   children,
 }: AppShellProps) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const navigate = (moduleId: AppModuleId) => {
+    onNavigate(moduleId);
+    setMobileNavOpen(false);
+  };
+
   return (
     <div className={`app-shell-layout ${navCollapsed ? 'nav-collapsed' : ''}`}>
-      <aside className="app-nav-sidebar" aria-label="Navegación de módulos">
+      <header className="app-mobile-topbar">
+        <button
+          type="button"
+          className="app-mobile-menu-button"
+          aria-label={mobileNavOpen ? 'Cerrar navegación' : 'Abrir navegación'}
+          aria-expanded={mobileNavOpen}
+          aria-controls="app-primary-navigation"
+          onClick={() => setMobileNavOpen((open) => !open)}
+        >
+          {mobileNavOpen ? <X size={21} /> : <Menu size={21} />}
+        </button>
+        <strong>Trazo Studio</strong>
+      </header>
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="app-mobile-nav-backdrop"
+          aria-label="Cerrar navegación"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside
+        id="app-primary-navigation"
+        className={`app-nav-sidebar ${mobileNavOpen ? 'mobile-open' : ''}`}
+        aria-label="Navegación de módulos"
+      >
         <div className="app-nav-top">
           <div className="app-nav-brand">
             <div className="brand-icon">&lt;/&gt;</div>
@@ -100,7 +132,7 @@ export function AppShell({
                 type="button"
                 className={`app-nav-item ${isActive ? 'active' : ''}`}
                 data-tooltip={navCollapsed ? `${item.label}: ${item.description}` : item.description}
-                onClick={() => onNavigate(item.id)}
+                onClick={() => navigate(item.id)}
               >
                 <Icon size={17} />
                 {!navCollapsed && <span className="app-nav-item-label">{item.label}</span>}
@@ -121,6 +153,7 @@ export function AppShell({
                   rel="noopener noreferrer"
                   aria-label={item.label}
                   title={item.label}
+                  onClick={() => setMobileNavOpen(false)}
                 >
                   <Icon size={17} />
                   {!navCollapsed && (
