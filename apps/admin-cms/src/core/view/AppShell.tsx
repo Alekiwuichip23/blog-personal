@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Briefcase, ExternalLink, FileText, Globe, Package } from 'lucide-react';
 import '@core/view/app-shell.css';
 import { HoverTooltipOverlay } from '@shared/view/HoverTooltipOverlay';
 import { ToastStack } from '@shared/view/ToastStack';
@@ -46,6 +47,13 @@ const NAV_ITEMS: {
     description: 'Estéticas jerárquicas por blog, artículo y block',
     icon: IconLayers,
   },
+];
+
+const LIVE_SITE_LINKS = [
+  { label: 'Blog Principal', href: 'https://blog-personal-d8so.vercel.app/', icon: Globe },
+  { label: 'Portafolio Profesional', href: 'https://blog-personal-d8so.vercel.app/portafolio/', icon: Briefcase },
+  { label: 'Landing de Producto', href: 'https://blog-personal-d8so.vercel.app/producto/', icon: Package },
+  { label: 'Swagger API Docs', href: 'https://blog-personal-d8so.vercel.app/api/docs', icon: FileText },
 ];
 
 export function AppShell({
@@ -99,6 +107,32 @@ export function AppShell({
               </button>
             );
           })}
+
+          <div className="app-nav-live-sites">
+            {!navCollapsed && <span className="app-nav-section-label">Sitios en Vivo</span>}
+            {LIVE_SITE_LINKS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.href}
+                  className="app-nav-item app-nav-live-link"
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={item.label}
+                  title={item.label}
+                >
+                  <Icon size={17} />
+                  {!navCollapsed && (
+                    <>
+                      <span className="app-nav-item-label">{item.label}</span>
+                      <ExternalLink className="app-nav-external-icon" size={12} />
+                    </>
+                  )}
+                </a>
+              );
+            })}
+          </div>
         </nav>
 
         <div className="app-nav-footer">
