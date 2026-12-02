@@ -24,7 +24,7 @@ def main():
     if not chrome:raise SystemExit("Navegador no disponible")
     port,debug=free_port(),free_port();captures=ROOT/".quarto/artifact-review";captures.mkdir(parents=True,exist_ok=True)
     flags=getattr(subprocess,"CREATE_NO_WINDOW",0)
-    server=subprocess.Popen([sys.executable,"-m","backend.artifacts","--port",str(port)],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
+    server=subprocess.Popen([sys.executable,"-m","apps.backend.artifacts","--port",str(port)],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
     try:
         with tempfile.TemporaryDirectory(prefix="artifact-browser-",ignore_cleanup_errors=True) as folder:
             browser=subprocess.Popen([chrome,"--headless=new","--disable-gpu","--no-first-run",f"--user-data-dir={folder}",f"--remote-debugging-port={debug}","--remote-allow-origins=http://localhost","about:blank"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
@@ -54,7 +54,7 @@ def main():
                 cmd("Page.enable")
                 for width in [1440,375,320]:
                     cmd("Emulation.setDeviceMetricsOverride",{"width":width,"height":1000,"deviceScaleFactor":1,"mobile":False})
-                    for path,name in [("/","inicio"),("/blog/index.html","blog"),("/posts/bases-de-datos/index.html","articulo")]:
+                    for path,name in [("/","inicio"),("/content/blog/index.html","blog"),("/content/posts/bases-de-datos/index.html","articulo")]:
                         cmd("Page.navigate",{"url":f"http://127.0.0.1:{port}"+path})
                         wait('document.readyState === "complete" && document.querySelector(".navbar") !== null')
                         js('[...document.images].forEach(i=>i.loading="eager")')

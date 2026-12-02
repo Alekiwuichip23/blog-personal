@@ -35,7 +35,7 @@ Comprobación sobre los procesos activos: API/login 200 con revisión `2026-10-2
 
 ## Archivos de esta revisión
 
-`backend/live_preview.py`, `backend/preview_service.py`, `backend/services.py`, `backend/admin.py`, `backend/admin_assets/admin.js`, `backend/admin_assets/admin.css`, `backend/admin_views/panel.html`, `tests/test_preview_repair.py` (nuevo), `tests/browser_smoke.py`, `tests/test_cms.py`, `tests/test_integration.py`, `tests/test_visual_media.py`, README y este resumen. `.env` y registros/PID en `var/` son privados e ignorados por Git. No se agregaron dependencias ni bibliotecas de edición.
+`apps/backend/live_preview.py`, `apps/backend/preview_service.py`, `apps/backend/services.py`, `apps/backend/admin.py`, `apps/backend/admin_assets/admin.js`, `apps/backend/admin_assets/admin.css`, `apps/backend/admin_views/panel.html`, `tests/test_preview_repair.py` (nuevo), `tests/browser_smoke.py`, `tests/test_cms.py`, `tests/test_integration.py`, `tests/test_visual_media.py`, README y este resumen. `.env` y registros/PID en `var/` son privados e ignorados por Git. No se agregaron dependencias ni bibliotecas de edición.
 
 ## Pruebas y resultados
 
@@ -49,7 +49,7 @@ Comprobación sobre los procesos activos: API/login 200 con revisión `2026-10-2
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp=.quarto/preview-tests-final
 .\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py
 .\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py --ui-only
-node --check backend/admin_assets/admin.js
+node --check apps/backend/admin_assets/admin.js
 git diff --check
 ```
 
@@ -61,22 +61,22 @@ Los procesos ya están funcionando. README incluye cómo detener solo API/vista 
 
 ```powershell
 # Terminal 1
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn apps.backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 ```powershell
 # Terminal 2
-.\.venv\Scripts\python.exe -m uvicorn backend.preview_service:app --host 127.0.0.1 --port 8001
+.\.venv\Scripts\python.exe -m uvicorn apps.backend.preview_service:app --host 127.0.0.1 --port 8001
 ```
 
 ```powershell
 # Terminal 3, si no está iniciado
-.\.venv\Scripts\python.exe -m backend.worker
+.\.venv\Scripts\python.exe -m apps.backend.worker
 ```
 
 ```powershell
 # Terminal 4, si no está iniciado
-.\.venv\Scripts\python.exe -m backend.artifacts --port 8765
+.\.venv\Scripts\python.exe -m apps.backend.artifacts --port 8765
 ```
 
 Entrar → Crear borrador → escribir → elegir imagen y descripción → Guardar → Vista previa → Volver al editor → Publicar con confirmación → esperar Compilado localmente → abrir `http://127.0.0.1:8765/blog/`. No inicies duplicados de los procesos actuales.
@@ -112,7 +112,7 @@ La lectura de importados procesa las cercas Quarto de HTML como contenido sanead
 
 ## Archivos corregidos
 
-`backend/admin.py`, `backend/admin_views/panel.html`, `backend/admin_assets/admin.js`, `backend/admin_assets/admin.css`, `backend/categories.py` (nuevo), `backend/api.py`, `backend/schemas.py`, `backend/publishing.py`, `backend/export_quarto.py`, `tests/browser_smoke.py`, `tests/test_visual_media.py`, README y este resumen. No se añaden dependencias de edición ni migraciones.
+`apps/backend/admin.py`, `apps/backend/admin_views/panel.html`, `apps/backend/admin_assets/admin.js`, `apps/backend/admin_assets/admin.css`, `apps/backend/categories.py` (nuevo), `apps/backend/api.py`, `apps/backend/schemas.py`, `apps/backend/publishing.py`, `apps/backend/export_quarto.py`, `tests/browser_smoke.py`, `tests/test_visual_media.py`, README y este resumen. No se añaden dependencias de edición ni migraciones.
 
 `GET /api/v1/categories` y `GET /admin/editor-status` son extensiones locales administrativas. No sustituyen rutas contractuales. El catálogo se lee de fuentes públicas existentes; no se editan los ocho originales.
 
@@ -131,7 +131,7 @@ Comandos:
 .\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py --diagnose-skew
 .\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp=.quarto/editor-repair-tests-1
-node --check backend/admin_assets/admin.js
+node --check apps/backend/admin_assets/admin.js
 git diff --check
 ```
 
@@ -143,11 +143,11 @@ El proceso encontrado en el puerto 8000 continúa siendo el iniciado antes de es
 
 ```powershell
 # Terminal 1, después de detener la API anterior
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn apps.backend.main:app --host 127.0.0.1 --port 8000
 # Terminal 2: trabajador (reinícialo si ya estaba abierto)
-.\.venv\Scripts\python.exe -m backend.worker
+.\.venv\Scripts\python.exe -m apps.backend.worker
 # Terminal 3: si no está iniciado el servidor de artefactos
-.\.venv\Scripts\python.exe -m backend.artifacts --port 8765
+.\.venv\Scripts\python.exe -m apps.backend.artifacts --port 8765
 ```
 
 Luego entrar → Crear borrador → redactar → imagen y categorías → guardar → publicar → esperar Compilado localmente → `http://127.0.0.1:8765/blog/`. README contiene la guía y el comando opcional de desarrollo con `--reload --reload-dir backend`.
@@ -165,14 +165,14 @@ Se implementaron cambios sobre el proyecto existente, conservando los cambios lo
 - Navegación Artículos (DEV_BLOG), Mi presentación (LANDING_CV) y Plantillas; API permanece protegida, fuera del menú cotidiano. Estado de publicación es secundario y distingue compilación local de despliegue.
 - Editor TinyMCE Community servido localmente: párrafos, negrita/cursiva, encabezados, listas, enlaces, tablas e imágenes; código en bloques textuales. Conserva bloques, IDs, orden y estilos. No hay controles JSON. Los datos existentes no visibles se conservan. Plantillas usa controles de campos enteros y obligatoriedad, conserva su estructura y explica la composición aún no soportada.
 - Carga real JPEG/PNG/WebP al servidor, autenticación y CSRF, validación Pillow de formato/tamaño/dimensiones, nombres seguros sin sobrescritura, miniaturas, descripción y portada. Las cargas se almacenan junto a SQLite, fuera del sitio público. Quitar una imagen del documento no borra recursos compartidos.
-- Extensión local RICH_TEXT con HTML saneado por nh3, conservando PARAGRAPH/HEADING/CODE previos. Extensiones de medios y lectura de originales documentadas en [internal/editor-visual.md](internal/editor-visual.md). No se atribuyen estos tipos ni endpoints al profesor.
+- Extensión local RICH_TEXT con HTML saneado por nh3, conservando PARAGRAPH/HEADING/CODE previos. Extensiones de medios y lectura de originales documentadas en [academic_docs/internal/editor-visual.md](academic_docs/internal/editor-visual.md). No se atribuyen estos tipos ni endpoints al profesor.
 - Lectura visual de importados en navegador con markdown-it y DOMPurify; no se guardan conversiones parciales. Los originales y las restricciones de publicación se conservan.
 - Exportación de imágenes privadas solo cuando las utilizan publicaciones; rutas relativas válidas en raíz y bajo /blog-personal/. Evita repetir portada ya insertada en el contenido. Quarto permanece en el trabajador separado y sin ejecución de código.
 - Se recupera el ID del borrador nuevo antes del segundo paso de guardado; si falla su presentación puede reintentarse sin crear otro documento.
 
 ## Archivos modificados en esta etapa
 
-`backend/admin.py`, `admin_views/panel.html`, `admin_assets/admin.js`, `admin_assets/admin.css`, `admin_assets/vendor/` (dependencias y licencias), `api.py`, `block_extensions.py`, `schemas.py`, `media.py` (nuevo), `rich_content.py` (nuevo), `main.py`, `publishing.py`, `export_quarto.py`, `worker.py`, `services.py`, `requirements.txt`, `tests/browser_smoke.py`, `tests/test_visual_media.py` (nuevo), `README.md`, `internal/editor-visual.md` (nuevo), notas de vigencia en `internal/editor-redaccion.md` e `internal/integracion-cms.md`, y este resumen. Los cambios previos de README, panel y navegador no fueron descartados. No se modificaron docs/, posts/, assets/ ni _quarto.yml.
+`apps/backend/admin.py`, `admin_views/panel.html`, `admin_assets/admin.js`, `admin_assets/admin.css`, `admin_assets/vendor/` (dependencias y licencias), `api.py`, `block_extensions.py`, `schemas.py`, `media.py` (nuevo), `rich_content.py` (nuevo), `main.py`, `publishing.py`, `export_quarto.py`, `worker.py`, `services.py`, `requirements.txt`, `tests/browser_smoke.py`, `tests/test_visual_media.py` (nuevo), `README.md`, `academic_docs/internal/editor-visual.md` (nuevo), notas de vigencia en `academic_docs/internal/editor-redaccion.md` e `academic_docs/internal/integracion-cms.md`, y este resumen. Los cambios previos de README, panel y navegador no fueron descartados. No se modificaron docs/, posts/, assets/ ni _quarto.yml.
 
 ## Comprobaciones reales
 
@@ -190,7 +190,7 @@ Comandos utilizados:
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp=.quarto/visual-check-3
 .\.venv\Scripts\python.exe -X utf8 tests/browser_smoke.py
-node --check backend/admin_assets/admin.js
+node --check apps/backend/admin_assets/admin.js
 ```
 
 No reutilices `--basetemp` con una carpeta de contenido real: pytest la administra como temporal. Usa otro nombre de carpeta en nuevas comprobaciones.
@@ -202,11 +202,11 @@ Instalar dependencias: `.\.venv\Scripts\python.exe -m pip install -r requirement
 En terminales separadas, desde la raíz:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-.\.venv\Scripts\python.exe -m backend.worker
-.\.venv\Scripts\python.exe -m backend.artifacts --port 8765
+.\.venv\Scripts\python.exe -m uvicorn apps.backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m apps.backend.worker
+.\.venv\Scripts\python.exe -m apps.backend.artifacts --port 8765
 # Solo si se configura el servicio de vista y su token compartido:
-.\.venv\Scripts\python.exe -m uvicorn backend.preview_service:app --host 127.0.0.1 --port 8001
+.\.venv\Scripts\python.exe -m uvicorn apps.backend.preview_service:app --host 127.0.0.1 --port 8001
 ```
 
 Entrar en `/admin/login`, abrir Artículos y Crear borrador. Redactar con la barra visual; Elegir imagen abre miniaturas y Subir imagen abre el selector. Tras subir, describir y elegir. La portada tiene su selector y la misma biblioteca. Guardar, reabrir y comprobar. Publicar utiliza la versión guardada; Estado de publicación muestra el trabajo. Con el trabajador activo, abrir `http://127.0.0.1:8765/posts/TU-SLUG/`. Compilar localmente no cambia GitHub Pages.
@@ -235,7 +235,7 @@ El proyecto todavía no satisface el objetivo integrado completo: hay defectos r
 
 - Fuentes públicas: `index.qmd`, `blog/index.qmd`, ocho artículos en `posts/`, tres proyectos y su listado en `proyectos/`. Se conservan contacto en singular, carrera correcta, paleta, imágenes y logotipo sin nombre adicional en la barra. No se encontraron las notas/categorías de demostración ni avisos de fotografía pendiente en esas fuentes.
 - `_quarto.yml` configura **`output-dir: docs`**, el sitio `https://Alekiwuichip23.github.io/blog-personal/`, búsqueda y listados nativos. `docs/.nojekyll` existe. `_site/` es una salida anterior; no es el destino configurado actualmente.
-- Backend modular en `backend/`; panel en `backend/admin_views/` y `backend/admin_assets/`; presentación pública EJS en `templates/`. Las entidades Template del CMS son registros SQLite, no archivos EJS.
+- Backend modular en `apps/backend/`; panel en `apps/backend/admin_views/` y `apps/backend/admin_assets/`; presentación pública EJS en `templates/`. Las entidades Template del CMS son registros SQLite, no archivos EJS.
 - Base habitual consultada **solo en lectura**: ocho correspondencias de importación, dos vinculaciones LANDING_CV, diez documentos PUBLICADO, dos BORRADOR y uno ARCHIVADO; cuatro trabajos SUCCEEDED. Los registros adicionales concuerdan con las demostraciones previas documentadas, pero no se modificaron ni se repitió esa demostración. `PRAGMA quick_check` devolvió `ok`; los ocho hashes importados coinciden con sus fuentes actuales.
 - La configuración efectiva de esta sesión no tiene completas las credenciales/configuración de agente, previsualización o métricas. No se imprimieron sus valores. La existencia del adaptador no significa disponibilidad del servicio.
 - Entorno comprobado: Python 3.14.7, Quarto 1.10.18 y dependencias instaladas sin incompatibilidades detectadas por `pip check`.
@@ -249,10 +249,10 @@ Se podrá considerar completo el alcance acordado cuando: los flujos de redacci�
 | Componente | Responsabilidad real | Entradas y salidas | Dependencias |
 |---|---|---|---|
 | Quarto público | Generar inicio, blog, proyectos, búsqueda y categorías | `.qmd`, YAML, SCSS, EJS e imágenes → HTML estático | Quarto; archivos públicos |
-| `backend/main.py`, `api.py` | Componer aplicación, proteger REST y exponer operaciones | HTTP administrativo → DTO/errores | FastAPI, esquemas, reglas y autenticación |
-| `backend/auth.py`, `admin.py` | Sesiones, login/logout y entrega del panel privado | Formularios/cookie/CSRF → sesión y vistas | Argon2id, SQLite, Jinja2 |
-| `backend/services.py`, `schemas.py` | Reglas de plantillas, documentos y estados | Datos validados → transacciones y eventos persistidos | Pydantic, `db.py` |
-| `backend/db.py` | Persistencia e inicialización aditiva | SQL transaccional → SQLite | Archivo privado duradero |
+| `apps/backend/main.py`, `api.py` | Componer aplicación, proteger REST y exponer operaciones | HTTP administrativo → DTO/errores | FastAPI, esquemas, reglas y autenticación |
+| `apps/backend/auth.py`, `admin.py` | Sesiones, login/logout y entrega del panel privado | Formularios/cookie/CSRF → sesión y vistas | Argon2id, SQLite, Jinja2 |
+| `apps/backend/services.py`, `schemas.py` | Reglas de plantillas, documentos y estados | Datos validados → transacciones y eventos persistidos | Pydantic, `db.py` |
+| `apps/backend/db.py` | Persistencia e inicialización aditiva | SQL transaccional → SQLite | Archivo privado duradero |
 | Panel Jinja2 + JS | Editor, estados, revisión, trabajos y métricas | Controles comprensibles → REST y WebSocket | Misma API y sus permisos; no escribe SQL |
 | `import_content.py` | Simulación, backup y migración histórica | Fuentes originales → correspondencias y originales preservados | SQLite y fuentes confiables |
 | `publishing.py`, `export_quarto.py` | Instantánea autorizada y exportación aislada | Publicaciones → proyecto Quarto privado | Recursos públicos permitidos |
@@ -274,11 +274,11 @@ Guardar un borrador, publicar editorialmente, compilar y desplegar son eventos d
 
 ### Archivos y materiales inspeccionados
 
-Se revisaron `README.md`, `.env.example`, `.gitignore`, `_quarto.yml`, fuentes de inicio/blog/artículos/proyectos, `styles.scss`, los dos EJS y scripts de categorías; módulos de backend, esquemas, autenticación, vistas/JS/CSS privados; pruebas y documentación `internal/contrato-cms.md`, `internal/integracion-cms.md` e `internal/editor-redaccion.md`. Se inspeccionaron también salidas existentes y exclusiones. No se encontró AGENTS.md en el proyecto ni en su cadena de directorios superiores, ni un directorio `.github/` con workflows.
+Se revisaron `README.md`, `.env.example`, `.gitignore`, `_quarto.yml`, fuentes de inicio/blog/artículos/proyectos, `styles.scss`, los dos EJS y scripts de categorías; módulos de backend, esquemas, autenticación, vistas/JS/CSS privados; pruebas y documentación `academic_docs/internal/contrato-cms.md`, `academic_docs/internal/integracion-cms.md` e `academic_docs/internal/editor-redaccion.md`. Se inspeccionaron también salidas existentes y exclusiones. No se encontró AGENTS.md en el proyecto ni en su cadena de directorios superiores, ni un directorio `.github/` con workflows.
 
 Materiales disponibles y revisados:
 
-- `materiales-profesor/Especificacion_API_CMS_Core_v1.pdf`: 11 páginas, referencia normativa. Entidades/invariantes pp. 1–3; diccionario pp. 4–6; endpoints pp. 6–10; obligaciones de vecinos pp. 10–11.
+- `academic_docs/materiales-profesor/Especificacion_API_CMS_Core_v1.pdf`: 11 páginas, referencia normativa. Entidades/invariantes pp. 1–3; diccionario pp. 4–6; endpoints pp. 6–10; obligaciones de vecinos pp. 10–11.
 - `fastapi_material (1).pdf`: 7 páginas, guía de entorno/ASGI, parámetros, Pydantic, respuestas y OpenAPI. No impone el dominio de estudiantes a este CMS.
 - `API_REST_INFORMACION.pdf`: 6 páginas, revisión visual porque no ofrece texto extraíble. Recursos, semántica HTTP, idempotencia y compromisos de REST.
 - `GRAPHQL_INFORMACION.pdf`: 5 páginas, revisión visual por la misma razón. Es comparativo; no exige implementar GraphQL.
@@ -325,7 +325,7 @@ Estados: **completo verificado**, **parcial**, **ausente**, **no verificable**. 
 
 ### Contrato: decisiones y límites comprobados
 
-`PARAGRAPH` con `content_payload: {text: string}` es la **extensión local provisional autorizada por la usuaria**, aislada en `backend/block_extensions.py:1`, referenciada por esquemas/OpenAPI y documentada en `internal/integracion-cms.md:11`. Rechaza claves extra y valores no textuales, normaliza saltos y escapa HTML al exportar. No se atribuye al profesor. HEADING.text también es una convención local previa; CODE.code/language sí aparece en el ejemplo de p. 5. No hay selector de nivel inventado.
+`PARAGRAPH` con `content_payload: {text: string}` es la **extensión local provisional autorizada por la usuaria**, aislada en `apps/backend/block_extensions.py:1`, referenciada por esquemas/OpenAPI y documentada en `academic_docs/internal/integracion-cms.md:11`. Rechaza claves extra y valores no textuales, normaliza saltos y escapa HTML al exportar. No se atribuye al profesor. HEADING.text también es una convención local previa; CODE.code/language sí aparece en el ejemplo de p. 5. No hay selector de nivel inventado.
 
 INT es el único expected_type completo habilitado. Los catálogos de bloques, límites y ciclo analítico permanecen incompletos; no corresponde calificar su cobertura total como terminada. Los campos locales de presentación —autoría, fecha, resumen, imagen, alt y categorías— están separados del metadata_contract, documentados como extensión. Listados de documentos, trabajos, reintentos y presentación también son extensiones locales, sin `/api/v1/articulos` paralelo ni GraphQL.
 
@@ -337,24 +337,24 @@ No se comprobó acceso indebido ni exposición de secretos. A03 se clasifica Cr�
 
 | ID | Prioridad | Archivo y ubicación | Problema comprobado | Impacto | Corrección recomendada | Cómo comprobarla |
 |---|---|---|---|---|---|---|
-| A01 | Alta | `backend/worker.py:19`, `43`, `48` | El fin de un intento solo comprueba RUNNING, no su identidad/lease; el error actualiza por ID sin esa condición. Reproducción: vencer lease del intento 1, reintentar y arrancar 2; termina 1 y después 2. Queda SUCCEEDED con attempts=2 pero artefacto del intento 1. | Un trabajador obsoleto puede confirmar o invalidar el resultado de otro; no se garantiza el último resultado correcto en interrupciones. | Cercar cada reclamación con identificador de intento; comparar propietario/intento al renovar y finalizar; comprobar filas afectadas. | Barreras entre dos trabajadores: el antiguo nunca puede cambiar estado/artefacto del nuevo, tanto en éxito como error. |
-| A02 | Alta | `backend/admin_assets/admin.js:435`, `437`, `441`; `api()` en `:26` | Crear documento y guardar presentación son dos transacciones. Si falla la segunda, permanece `/new`, sin adoptar el ID creado. Reintentar crea otra solicitud y obtiene slug duplicado. Confirmado en Chrome con un único 503 simulado. | Flujo principal de guardado atascado; cuerpo guardado, resumen/portada/categorías pendientes sin recuperación clara. | Conservar ID y estado del primer paso y reintentar únicamente el pendiente; informar qué se guardó. Alternativamente, comando de aplicación atómico compatible con los contratos existentes. | Fallar solo PUT presentation; reintentar desde la misma pantalla; un único documento y presentación completa, sin perder campos. |
-| A03 | Crítica | `backend/services.py:161`, `180`; `backend/admin_assets/admin.js:432` | No hay comparación de revisión antes de sustituir título/metadatos/bloques completos. Dos pestañas parten del mismo documento; A guarda texto nuevo, B guarda su copia anterior al cambiar título: ambas reciben 200 y reaparece el texto anterior. | Pérdida de redacción aceptada sin historial por documento; afecta incluso a una sola administradora con dos pestañas. | Control optimista con revisión/ETag o mecanismo equivalente acordado; conflicto visible y recuperación del texto local. No confundirlo con Idempotency-Key. | Dos clientes leen misma revisión: segundo guardado obsoleto debe rechazarse o conciliarse explícitamente, preservando ambos textos. |
-| A04 | Alta | `backend/services.py:189`; `backend/db.py:56`; `backend/publishing.py:32` | DELETE borra solo documents. presentations permanece con path UNIQUE. Tras borrar y recrear el mismo slug, crear devuelve 201 pero guardar presentación devuelve 409 DUPLICATE. review_tasks tampoco se limpian/inutilizan ahí. | Una ruta de un borrador eliminado queda bloqueada; el mensaje atribuye el problema al slug aunque el nuevo documento ya existe. | Retirar dependencias de borradores en la misma transacción e invalidar tareas; conservar la historia de publicaciones y política de idempotencia. | Crear con presentación → eliminar → recrear slug → guardar/publicar. Sin huérfanos ni callback aplicable al borrado. |
-| A05 | Alta | `backend/services.py:113`, `123`; CMS p. 7 | Cualquier BORRADOR/EN_REVISION asociado provoca REASSIGNMENT_PENDING. No hay reasignación híbrida ni siquiera con fallback compatible explícito. Es una limitación documentada, no una operación completa. | Incumplimiento del DELETE contractual y gestión de plantillas bloqueada para casos válidos. | Implementar primero el caso compatible atómico; acordar incompatibles y metadatos antes de permitir conversiones. | Borradores/revisiones compatibles reasignados con conteo correcto y una predeterminada; publicaciones conservan frozen_template; incompatibles no se alteran silenciosamente. |
-| A06 | Media | `backend/import_content.py:97`, `104`; `backend/export_quarto.py:90` | migration_template reutiliza por nombre sin verificar tipo, contrato o permiso. Con plantilla preexistente del nombre reservado y allow_published_edit=true, simulación informa cero conflictos, se importan ocho publicaciones y exportar falla por fuente original editable. | Una colisión puede comprometer la migración completa; aquí se reprodujo solo en SQLite desechable, no ocurre en las ocho importaciones actuales comprobadas. | Validar identidad/propósito y propiedades de plantilla antes de simular/aplicar; no aceptar coincidencia nominal como garantía. | Colisiones de nombre con diferentes propiedades detectadas antes de escribir; importación entera continúa o se cancela sin publicaciones inválidas. |
-| A07 | Media | `backend/publishing.py:24`, `32`, `39`; `backend/services.py:180` | Guardada la presentación, cambiar slug de un borrador no cambia su path. Se obtuvo slug audit-new-slug con ruta posts/audit-old-slug/index.qmd. | La dirección editable y la ruta realmente exportada divergen sin explicación. | Definir política: sincronizar mientras es borrador y comprobar colisiones, o mostrar claramente una ruta estable distinta. No cambiar rutas ya publicadas sin decisión. | Cambiar slug antes de publicar y comprobar dirección visible, instantánea y enlace generado según política acordada. |
-| A08 | Media | `backend/publishing.py:48`; `backend/export_quarto.py:53`, `59`, `68`; `backend/worker.py:41` | La instantánea fija contenido/perfiles/originales pero no SCSS, EJS, assets, configuración ni fuentes no gestionadas. Dos exportaciones con la misma instantánea y CSS distinto en un árbol temporal producen distintas fuentes. | Reintentar no reproduce necesariamente el mismo sitio; manifest identifica salida, no todos los insumos. Puede variar diseño pese a layout congelado. | Fijar o registrar versión/hashes de recursos confiables y configuración; verificarla en reintentos. | Mismo trabajo e insumos fijados produce fuentes equivalentes; un cambio externo se detecta o exige otra instantánea. |
-| A09 | Media | `backend/integration_worker.py:24`; `backend/api.py:145`; JS `:374` | Tras HTTP 202, revisión queda SENT. No existe vencimiento/conciliación para callback ausente y retry solo admite FAILED. Reproducido: SENT y retry 409 sin dictamen. | Puede esperarse indefinidamente. Alternativa actual: editar para volver a BORRADOR y solicitar de nuevo. | Definir plazo de callback, estado visible y reconciliación/reenvío idempotente con el vecino; no inventar reportes. | Vecino acepta pero no responde: recuperar de forma controlada; callback tardío/duplicado no altera otra revisión. |
-| A10 | Media | `backend/export_quarto.py:24`, `75`; `backend/preview_service.py:15`; `backend/admin_views/panel.html:64` | La plantilla congelada se almacena, pero el exportador usa una presentación única, sin interpretar layout_structure/style_config. La vista local renderiza solo bloques e ignora metadatos; el editor la coloca debajo, no en columnas de edición/vista. | Gestión de plantillas y vista dividida tienen alcance menor que el objetivo general; no hay motor de diseño CMS ni réplica Quarto. Está explicado parcialmente en documentación. | Acordar qué partes del layout contractual son representables; aplicar solo un esquema seguro confirmado. Mejorar vista lateral adaptable sin quitar aclaración «no es Quarto». | Dos layouts confirmados producen el efecto acordado o la UI explica la limitación; cambios de metadatos relevantes y vista lateral/móvil comprobados. |
-| A11 | Baja | `backend/services.py:69`; `backend/db.py:30`; módulos Python compactos y `requirements-dev.txt:2` | Listado carga todos los registros tras cursor antes de limitar; BEGIN IMMEDIATE también en lecturas; abundan instrucciones comprimidas; HTTPX está repetido en dependencias dev. | Mantenimiento y concurrencia de lectura menos claros; escala limitada, sin fallo de volumen demostrado para este blog. | Separar lecturas de escrituras cuando haga falta, filtrar/limitar SQL y expandir código de reglas críticas. Eliminar duplicación al tocar dependencias por una tarea autorizada. | Medir antes/después con un volumen acordado y transacciones concurrentes; misma semántica y suite aprobada. |
+| A01 | Alta | `apps/backend/worker.py:19`, `43`, `48` | El fin de un intento solo comprueba RUNNING, no su identidad/lease; el error actualiza por ID sin esa condición. Reproducción: vencer lease del intento 1, reintentar y arrancar 2; termina 1 y después 2. Queda SUCCEEDED con attempts=2 pero artefacto del intento 1. | Un trabajador obsoleto puede confirmar o invalidar el resultado de otro; no se garantiza el último resultado correcto en interrupciones. | Cercar cada reclamación con identificador de intento; comparar propietario/intento al renovar y finalizar; comprobar filas afectadas. | Barreras entre dos trabajadores: el antiguo nunca puede cambiar estado/artefacto del nuevo, tanto en éxito como error. |
+| A02 | Alta | `apps/backend/admin_assets/admin.js:435`, `437`, `441`; `api()` en `:26` | Crear documento y guardar presentación son dos transacciones. Si falla la segunda, permanece `/new`, sin adoptar el ID creado. Reintentar crea otra solicitud y obtiene slug duplicado. Confirmado en Chrome con un único 503 simulado. | Flujo principal de guardado atascado; cuerpo guardado, resumen/portada/categorías pendientes sin recuperación clara. | Conservar ID y estado del primer paso y reintentar únicamente el pendiente; informar qué se guardó. Alternativamente, comando de aplicación atómico compatible con los contratos existentes. | Fallar solo PUT presentation; reintentar desde la misma pantalla; un único documento y presentación completa, sin perder campos. |
+| A03 | Crítica | `apps/backend/services.py:161`, `180`; `apps/backend/admin_assets/admin.js:432` | No hay comparación de revisión antes de sustituir título/metadatos/bloques completos. Dos pestañas parten del mismo documento; A guarda texto nuevo, B guarda su copia anterior al cambiar título: ambas reciben 200 y reaparece el texto anterior. | Pérdida de redacción aceptada sin historial por documento; afecta incluso a una sola administradora con dos pestañas. | Control optimista con revisión/ETag o mecanismo equivalente acordado; conflicto visible y recuperación del texto local. No confundirlo con Idempotency-Key. | Dos clientes leen misma revisión: segundo guardado obsoleto debe rechazarse o conciliarse explícitamente, preservando ambos textos. |
+| A04 | Alta | `apps/backend/services.py:189`; `apps/backend/db.py:56`; `apps/backend/publishing.py:32` | DELETE borra solo documents. presentations permanece con path UNIQUE. Tras borrar y recrear el mismo slug, crear devuelve 201 pero guardar presentación devuelve 409 DUPLICATE. review_tasks tampoco se limpian/inutilizan ahí. | Una ruta de un borrador eliminado queda bloqueada; el mensaje atribuye el problema al slug aunque el nuevo documento ya existe. | Retirar dependencias de borradores en la misma transacción e invalidar tareas; conservar la historia de publicaciones y política de idempotencia. | Crear con presentación → eliminar → recrear slug → guardar/publicar. Sin huérfanos ni callback aplicable al borrado. |
+| A05 | Alta | `apps/backend/services.py:113`, `123`; CMS p. 7 | Cualquier BORRADOR/EN_REVISION asociado provoca REASSIGNMENT_PENDING. No hay reasignación híbrida ni siquiera con fallback compatible explícito. Es una limitación documentada, no una operación completa. | Incumplimiento del DELETE contractual y gestión de plantillas bloqueada para casos válidos. | Implementar primero el caso compatible atómico; acordar incompatibles y metadatos antes de permitir conversiones. | Borradores/revisiones compatibles reasignados con conteo correcto y una predeterminada; publicaciones conservan frozen_template; incompatibles no se alteran silenciosamente. |
+| A06 | Media | `apps/backend/import_content.py:97`, `104`; `apps/backend/export_quarto.py:90` | migration_template reutiliza por nombre sin verificar tipo, contrato o permiso. Con plantilla preexistente del nombre reservado y allow_published_edit=true, simulación informa cero conflictos, se importan ocho publicaciones y exportar falla por fuente original editable. | Una colisión puede comprometer la migración completa; aquí se reprodujo solo en SQLite desechable, no ocurre en las ocho importaciones actuales comprobadas. | Validar identidad/propósito y propiedades de plantilla antes de simular/aplicar; no aceptar coincidencia nominal como garantía. | Colisiones de nombre con diferentes propiedades detectadas antes de escribir; importación entera continúa o se cancela sin publicaciones inválidas. |
+| A07 | Media | `apps/backend/publishing.py:24`, `32`, `39`; `apps/backend/services.py:180` | Guardada la presentación, cambiar slug de un borrador no cambia su path. Se obtuvo slug audit-new-slug con ruta posts/audit-old-slug/index.qmd. | La dirección editable y la ruta realmente exportada divergen sin explicación. | Definir política: sincronizar mientras es borrador y comprobar colisiones, o mostrar claramente una ruta estable distinta. No cambiar rutas ya publicadas sin decisión. | Cambiar slug antes de publicar y comprobar dirección visible, instantánea y enlace generado según política acordada. |
+| A08 | Media | `apps/backend/publishing.py:48`; `apps/backend/export_quarto.py:53`, `59`, `68`; `apps/backend/worker.py:41` | La instantánea fija contenido/perfiles/originales pero no SCSS, EJS, assets, configuración ni fuentes no gestionadas. Dos exportaciones con la misma instantánea y CSS distinto en un árbol temporal producen distintas fuentes. | Reintentar no reproduce necesariamente el mismo sitio; manifest identifica salida, no todos los insumos. Puede variar diseño pese a layout congelado. | Fijar o registrar versión/hashes de recursos confiables y configuración; verificarla en reintentos. | Mismo trabajo e insumos fijados produce fuentes equivalentes; un cambio externo se detecta o exige otra instantánea. |
+| A09 | Media | `apps/backend/integration_worker.py:24`; `apps/backend/api.py:145`; JS `:374` | Tras HTTP 202, revisión queda SENT. No existe vencimiento/conciliación para callback ausente y retry solo admite FAILED. Reproducido: SENT y retry 409 sin dictamen. | Puede esperarse indefinidamente. Alternativa actual: editar para volver a BORRADOR y solicitar de nuevo. | Definir plazo de callback, estado visible y reconciliación/reenvío idempotente con el vecino; no inventar reportes. | Vecino acepta pero no responde: recuperar de forma controlada; callback tardío/duplicado no altera otra revisión. |
+| A10 | Media | `apps/backend/export_quarto.py:24`, `75`; `apps/backend/preview_service.py:15`; `apps/backend/admin_views/panel.html:64` | La plantilla congelada se almacena, pero el exportador usa una presentación única, sin interpretar layout_structure/style_config. La vista local renderiza solo bloques e ignora metadatos; el editor la coloca debajo, no en columnas de edición/vista. | Gestión de plantillas y vista dividida tienen alcance menor que el objetivo general; no hay motor de diseño CMS ni réplica Quarto. Está explicado parcialmente en documentación. | Acordar qué partes del layout contractual son representables; aplicar solo un esquema seguro confirmado. Mejorar vista lateral adaptable sin quitar aclaración «no es Quarto». | Dos layouts confirmados producen el efecto acordado o la UI explica la limitación; cambios de metadatos relevantes y vista lateral/móvil comprobados. |
+| A11 | Baja | `apps/backend/services.py:69`; `apps/backend/db.py:30`; módulos Python compactos y `requirements-dev.txt:2` | Listado carga todos los registros tras cursor antes de limitar; BEGIN IMMEDIATE también en lecturas; abundan instrucciones comprimidas; HTTPX está repetido en dependencias dev. | Mantenimiento y concurrencia de lectura menos claros; escala limitada, sin fallo de volumen demostrado para este blog. | Separar lecturas de escrituras cuando haga falta, filtrar/limitar SQL y expandir código de reglas críticas. Eliminar duplicación al tocar dependencias por una tarea autorizada. | Medir antes/después con un volumen acordado y transacciones concurrentes; misma semántica y suite aprobada. |
 | A12 | Baja | `_site/`, `docs/_site/`; `README.md` | Residuos de salidas previas: `_site/` tiene diez HTML y solo tres artículos; `docs/_site/` contiene un HTML adicional. No son la fuente actual ni aparecen en búsqueda/sitemap actual. | Confusión al revisar pestañas del IDE y posibilidad de servir una página anterior desde un directorio publicado. | Limpiar en una tarea autorizada y desplegar solamente artefactos limpios identificados. | El destino contiene únicamente la salida esperada; no se navega a copias históricas por accidente. |
 
 ### Límites que no deben presentarse como defectos ocultos
 
 Los ocho artículos migrados conservan `imports.original` como autoridad íntegra e inmutable, porque tablas, listas, enlaces y HTML no tienen representación editable contractual completa. Los bloques indexados no son una conversión sin pérdida para editar. El panel lo advierte; no hay autorización para transformarlos silenciosamente. Los proyectos permanecen en Quarto por ausencia de tipo confirmado.
 
-Archivar un artículo lo retira de la instantánea y de la salida nueva. Archivar una vinculación `@home/about` excluye el documento CMS, **pero vuelve a mostrarse el texto estático original** del inicio: se comprobó exportando en temporal. Está documentado como reserva deliberada en `internal/integracion-cms.md`, pero debe acordarse si cumple el significado de archivar para esos dos textos.
+Archivar un artículo lo retira de la instantánea y de la salida nueva. Archivar una vinculación `@home/about` excluye el documento CMS, **pero vuelve a mostrarse el texto estático original** del inicio: se comprobó exportando en temporal. Está documentado como reserva deliberada en `academic_docs/internal/integracion-cms.md`, pero debe acordarse si cumple el significado de archivar para esos dos textos.
 
 ## 5. Estructura y normas de programación
 
@@ -370,15 +370,15 @@ La prioridad de formato es legibilidad de `worker.py`, `import_content.py`, `exp
 
 ## 6. Verificaciones ejecutadas y límites
 
-Todas las mutaciones de ensayo usaron SQLite/cuentas temporales. No se ejecutó `backend.demo` contra la base habitual, ni importación, publicación, archivado o borrado de contenido real.
+Todas las mutaciones de ensayo usaron SQLite/cuentas temporales. No se ejecutó `apps.backend.demo` contra la base habitual, ni importación, publicación, archivado o borrado de contenido real.
 
 | Comando o comprobación actual | Resultado |
 |---|---|
 | `git status --short`, `git diff --stat`, revisión de instrucciones y archivos | Estado inicial registrado; cambios previos preservados |
 | `.\.venv\Scripts\python.exe -m pytest -q` | **64 passed, 1 warning, 52.80 s**. Advertencia de deprecación Starlette/httpx del cliente de pruebas |
 | `.\.venv\Scripts\python.exe -m pip check` | `No broken requirements found` |
-| `node --check backend/admin_assets/admin.js` y `node --check assets/blog-filters.js` | Ambos terminan con código 0 |
-| `ast.parse` sobre `backend/**/*.py` y `tests/**/*.py` | 31 archivos Python sintácticamente válidos, sin generar código compilado de entrega |
+| `node --check apps/backend/admin_assets/admin.js` y `node --check assets/blog-filters.js` | Ambos terminan con código 0 |
+| `ast.parse` sobre `apps/backend/**/*.py` y `tests/**/*.py` | 31 archivos Python sintácticamente válidos, sin generar código compilado de entrega |
 | `quarto --version` | 1.10.18 |
 | `.\.venv\Scripts\python.exe tests/browser_smoke.py` | Chrome sin ventana: redacción, tipos, varios párrafos/encabezado/código, metadatos, orden, reapertura, conservación de autora/plantilla heredadas, rechazo de inválidos, publicación/archivado de prueba, bloqueos, trabajos y logout. 1440/375/320 px sin desbordamiento |
 | `.\.venv\Scripts\python.exe .quarto/audit/probes.py` | Reprodujo A01, A03, A04, A06 y A07 con datos desechables. Un token inválido de login fue rechazado con 403; no se considera un fallo |
@@ -465,12 +465,12 @@ Estado encontrado antes de auditar:
 
 ```text
  M README.md
- M backend/admin_assets/admin.css
- M backend/admin_assets/admin.js
- M backend/admin_views/panel.html
+ M apps/backend/admin_assets/admin.css
+ M apps/backend/admin_assets/admin.js
+ M apps/backend/admin_views/panel.html
  M tests/browser_smoke.py
-?? internal/editor-redaccion.md
-?? materiales-profesor/
+?? academic_docs/internal/editor-redaccion.md
+?? academic_docs/materiales-profesor/
 ```
 
 Esos cambios son anteriores y se conservaron. La entrega añade únicamente `?? resumen.md`. Los ensayos y capturas están en directorios temporales/ignorados; no forman parte de la implementación. La comparación de los 170 archivos versionados legibles no detectó modificaciones de esta auditoría. `docs/`, las fuentes originales, configuración, dependencias y la base habitual no se editaron. No se instalaron herramientas, ejecutaron correcciones, hicieron operaciones de Git de escritura ni despliegues.

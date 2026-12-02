@@ -15,5 +15,5 @@
 *.sqlite3-*
 *.db
 
-/frontend/node_modules/
-/frontend/dist/
+/apps/admin-cms/node_modules/
+/apps/admin-cms/dist/

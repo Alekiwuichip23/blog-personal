@@ -1,8 +1,43 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "backend/main.py": {
-      "includeFiles": "{backend/admin_assets/**,backend/admin_views/**,docs/**,portafolio/**,producto/**,assets/images/**,templates/**}"
+  "version": 2,
+  "builds": [
+    {
+      "src": "apps/backend/main.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": [
+          "apps/backend/admin_assets/**",
+          "apps/backend/admin_views/**",
+          "docs/**",
+          "sites/**",
+          "content/recursos/**",
+          "content/plantillas/**"
+        ]
+      }
+    },
+    {
+      "src": "docs/**",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "sites/**",
+      "use": "@vercel/static"
     }
-  }
+  ],
+  "routes": [
+    { "src": "^/api/docs/?$", "dest": "apps/backend/main.py" },
+    { "src": "^/api/openapi.json$", "dest": "apps/backend/main.py" },
+    { "src": "^/api/v1/health$", "dest": "apps/backend/main.py" },
+    { "src": "^/api/(.*)$", "dest": "apps/backend/main.py" },
+    { "src": "^/admin/?$", "dest": "apps/backend/main.py" },
+    { "src": "^/admin/(.*)$", "dest": "apps/backend/main.py" },
+    { "src": "^/portafolio/?$", "dest": "/sites/portafolio/index.html" },
+    { "src": "^/portafolio/(.*)$", "dest": "/sites/portafolio/$1" },
+    { "src": "^/producto/?$", "dest": "/sites/producto/index.html" },
+    { "src": "^/producto/(.*)$", "dest": "/sites/producto/$1" },
+    { "src": "^/assets/(.*)$", "dest": "/docs/content/recursos/$1" },
+    { "src": "^/content/(.*)$", "dest": "/docs/content/$1" },
+    { "src": "^/(.*)$", "dest": "/docs/$1" }
+  ]
 }

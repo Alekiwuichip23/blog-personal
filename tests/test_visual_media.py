@@ -1,8 +1,8 @@
 import io
 from pathlib import Path
 from PIL import Image
-from backend.rich_content import sanitize
-from backend.worker import run_once
+from apps.backend.rich_content import sanitize
+from apps.backend.worker import run_once
 from conftest import mutation, draft_data, default_id
 
 
@@ -68,7 +68,7 @@ def test_sanitizer():
 
 def test_separate_preview_rich(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.preview_service import app
+    from apps.backend.preview_service import app
     monkeypatch.setenv('CMS_PREVIEW_TOKEN', 'temporary-preview-test')
     canvas = {'canvas_blocks': [{'block_type': 'RICH_TEXT', 'order_index': 1, 'content_payload': {'html': '<p><strong>Vista</strong></p><table><tr><td>Celda</td></tr></table><img src="/media/' + 'a'*32 + '.png" alt="Verde">'}}]}
     with TestClient(app) as client:
@@ -88,8 +88,8 @@ def test_rich_review_requires_actual_text(authenticated):
 
 
 def test_editor_catalog_and_safe_initial_state(authenticated):
-    from backend.categories import catalog, normalize
-    from backend.config import ROOT
+    from apps.backend.categories import catalog, normalize
+    from apps.backend.config import ROOT
     import yaml
     _, client, _, _ = authenticated
     expected = ['Bases de datos', 'Desarrollo web', 'Diseño de interfaces', 'Herramientas de desarrollo']
@@ -107,7 +107,7 @@ def test_editor_catalog_and_safe_initial_state(authenticated):
 
 
 def test_loaded_editor_detects_file_changes(authenticated, monkeypatch):
-    from backend import admin
+    from apps.backend import admin
     _, client, _, _ = authenticated
     monkeypatch.setattr(admin, 'ASSET_REVISION', 'old-assets')
     assert client.get('/admin/editor-status').json()['assets_current'] is False

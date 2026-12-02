@@ -11,11 +11,11 @@ import httpx
 import uvicorn
 import websocket
 
-from backend.config import Settings
-from backend.main import create_app
-from backend.integration_worker import run_once
-from backend.preview_service import app as preview_service
-from backend.test_agent import app as agent_service
+from apps.backend.config import Settings
+from apps.backend.main import create_app
+from apps.backend.integration_worker import run_once
+from apps.backend.preview_service import app as preview_service
+from apps.backend.test_agent import app as agent_service
 
 
 def port():

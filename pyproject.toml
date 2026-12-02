@@ -15,7 +15,8 @@ dependencies = [
   "websockets==16.0",
   "Pillow==13.0.0",
   "nh3==0.3.7",
+  "psycopg[binary]==3.3.9",
 ]
 
 [tool.vercel]
-entrypoint = "backend.main:app"
+entrypoint = "apps.backend.main:app"

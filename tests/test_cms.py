@@ -4,9 +4,9 @@ import secrets
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.db import identifier
-from backend.main import create_app
-from backend.services import load, save_document
+from apps.backend.db import identifier
+from apps.backend.main import create_app
+from apps.backend.services import load, save_document
 from conftest import default_id, draft_data, login, mutation, template_data
 
 

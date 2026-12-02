@@ -1,39 +1,23 @@
 [
   {
-    "listing": "/blog/index.html",
+    "listing": "/content/blog/index.html",
     "items": [
-      "/posts/bases-de-datos/index.html",
-      "/posts/diseno-interfaces/index.html",
-      "/posts/estructura-web/index.html",
-      "/posts/git-github/index.html",
-      "/posts/javascript-dom/index.html",
-      "/posts/formularios-accesibles/index.html",
-      "/posts/css-flexbox/index.html",
-      "/posts/consultas-sql/index.html"
+      "/content/posts/bases-de-datos/index.html",
+      "/content/posts/diseno-interfaces/index.html",
+      "/content/posts/estructura-web/index.html",
+      "/content/posts/git-github/index.html",
+      "/content/posts/javascript-dom/index.html",
+      "/content/posts/formularios-accesibles/index.html",
+      "/content/posts/css-flexbox/index.html",
+      "/content/posts/consultas-sql/index.html"
     ]
   },
   {
-    "listing": "/index.html",
+    "listing": "/content/proyectos/index.html",
     "items": [
-      "/posts/bases-de-datos/index.html",
-      "/posts/diseno-interfaces/index.html",
-      "/posts/estructura-web/index.html",
-      "/posts/git-github/index.html",
-      "/posts/javascript-dom/index.html",
-      "/posts/formularios-accesibles/index.html",
-      "/posts/css-flexbox/index.html",
-      "/posts/consultas-sql/index.html",
-      "/proyectos/bases-de-datos.html",
-      "/proyectos/pagina-web.html",
-      "/proyectos/diseno-interfaces.html"
-    ]
-  },
-  {
-    "listing": "/proyectos/index.html",
-    "items": [
-      "/proyectos/bases-de-datos.html",
-      "/proyectos/pagina-web.html",
-      "/proyectos/diseno-interfaces.html"
+      "/content/proyectos/bases-de-datos.html",
+      "/content/proyectos/pagina-web.html",
+      "/content/proyectos/diseno-interfaces.html"
     ]
   }
 ]

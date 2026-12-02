@@ -9,7 +9,7 @@ Proyecto personal de **Alessandra Beltrán** ([GitHub: Alekiwuichip23](https://g
 - **Landing de Producto (Trazo Studio):** [https://blog-personal-d8so.vercel.app/producto/](https://blog-personal-d8so.vercel.app/producto/)
 - **Panel Administrativo (CMS):** [https://blog-personal-d8so.vercel.app/admin/](https://blog-personal-d8so.vercel.app/admin/)
 - **API REST (Base URL):** `[https://blog-personal-d8so.vercel.app/api/v1](https://blog-personal-d8so.vercel.app/api/v1)`
-- **Documentación Interactiva de la API (Swagger):** [https://blog-personal-d8so.vercel.app/docs](https://blog-personal-d8so.vercel.app/docs)
+- **Documentación Interactiva de la API (Swagger):** [https://blog-personal-d8so.vercel.app/api/docs](https://blog-personal-d8so.vercel.app/api/docs)
 
 ## Sitios y rutas
 
@@ -24,10 +24,10 @@ El panel protege el acceso con inicio de sesión. La API del CMS está bajo `/ap
 
 ## Arquitectura
 
-- **Quarto** genera el blog y sus páginas públicas. Las fuentes editoriales permanecen en `index.qmd`, `blog/`, `posts/` y `proyectos/`; el CMS no las modifica. `docs/` contiene la salida estática publicada.
+- **Quarto** genera el blog y sus páginas públicas. Las fuentes editoriales permanecen en `index.qmd` y `content/{blog,posts,proyectos}/`; el CMS no las modifica. `docs/` contiene la salida estática publicada.
 - **FastAPI** sirve la API, la autenticación, el panel y las rutas públicas necesarias para las pruebas locales y el despliegue.
-- **SQLite** guarda sitios, documentos, plantillas, sesiones y métricas multi-sitio.
-- **React + TypeScript**, organizado con el patrón **MVVM**, implementa Trazo Studio. Vite compila el panel en `backend/admin_assets/react/`.
+- **SQLite** guarda los datos locales; en Vercel, `DATABASE_URL` conecta el CMS a PostgreSQL persistente.
+- **React + TypeScript**, organizado con el patrón **MVVM**, implementa Trazo Studio. Vite compila el panel en `apps/backend/admin_assets/react/`.
 - Las landings `/portafolio/` y `/producto/` son páginas estáticas con su diseño propio; publicar documentos CMS no les agrega tarjetas duplicadas.
 
 ## Ejecución local
@@ -42,18 +42,18 @@ python -m venv .venv
 Crea `.env` a partir de `.env.example` y configura credenciales administrativas locales. Inicia FastAPI con:
 
 ```powershell
-python -m uvicorn backend.main:app --reload --port 8000
+python -m uvicorn apps.backend.main:app --reload --port 8000
 ```
 
 Para compilar el panel React:
 
 ```powershell
-cd frontend
+cd apps/admin-cms
 npm install
 npm run build
 ```
 
-Vite genera los archivos en `backend/admin_assets/react/`. Después, vuelve a la raíz para iniciar FastAPI.
+Vite genera los archivos en `apps/backend/admin_assets/react/`. Después, vuelve a la raíz para iniciar FastAPI.
 
 ## Variables de entorno en Vercel
 
@@ -67,5 +67,6 @@ Configura estas variables en los ajustes del proyecto de Vercel:
 | `CMS_SESSION_SECRET` | Secreto aleatorio largo para firmar sesiones; mantenlo privado. |
 | `CMS_ORIGIN` | Origen HTTPS del despliegue, por ejemplo `https://blog-personal-d8so.vercel.app`. |
 | `CMS_COOKIE_SECURE` | `true` en producción para restringir la cookie a HTTPS. |
+| `DATABASE_URL` | Conexión PostgreSQL persistente; requerida por la función en Vercel. |
 
-No publiques secretos en el repositorio ni en archivos servidos como recursos estáticos. En Vercel, el almacenamiento temporal del runtime no sustituye una base de datos persistente si se requiere conservar cambios entre instancias.
+No publiques secretos en el repositorio ni en archivos servidos como recursos estáticos. El runtime exige PostgreSQL mediante `DATABASE_URL` en Vercel; las imágenes cargadas todavía usan filesystem y necesitan un almacén de objetos persistente si deben sobrevivir reinicios o instancias distintas.

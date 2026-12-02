@@ -2,9 +2,9 @@ import time
 
 import pytest
 
-from backend.config import Settings
-from backend.db import identifier
-from backend.main import create_app
+from apps.backend.config import Settings
+from apps.backend.db import identifier
+from apps.backend.main import create_app
 from fastapi.testclient import TestClient
 from conftest import login
 

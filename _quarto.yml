@@ -1,18 +1,19 @@
 project:
   type: website
   output-dir: docs
+  post-render: python tools/quarto_post_render.py
   render:
     - index.qmd
-    - blog/*.qmd
-    - posts/**/*.qmd
-    - proyectos/*.qmd
+    - content/blog/*.qmd
+    - content/posts/**/*.qmd
+    - content/proyectos/*.qmd
   resources:
-    - assets/**
+    - content/recursos/**
+    - content/plantillas/**
     - .nojekyll
-    - "!backend/**"
+    - "!apps/**"
     - "!tests/**"
-    - "!internal/**"
-    - "!materiales-profesor/**"
+    - "!academic_docs/**"
     - "!.venv/**"
     - "!var/**"
     - "!.env*"
@@ -30,7 +31,7 @@ website:
     type: overlay
   navbar:
     title: false
-    logo: assets/images/pc.png
+    logo: content/recursos/images/pc.png
     logo-alt: "Logotipo de Alessandra con una computadora y elementos tecnológicos"
     logo-href: /index.qmd
     background: white
@@ -45,7 +46,7 @@ website:
       - text: Sobre mí
         href: /index.qmd#sobre-mi
       - text: Blog
-        href: blog/index.qmd
+        href: content/blog/index.qmd
       - text: Contacto
         href: /index.qmd#contacto
   page-footer:

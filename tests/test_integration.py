@@ -9,16 +9,16 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
-from backend.config import ROOT
-from backend.db import Database, identifier, now
-from backend.import_content import plan, apply_plan, import_home, backup_database
-from backend.export_quarto import export, article_source, safe_relative
-from backend.integrations import fetch_metrics
-from backend.integration_worker import run_once as send_review
-from backend.publishing import enqueue, retry
-from backend.services import load, Problem
-from backend.worker import run_once
-from backend.artifacts import latest
+from apps.backend.config import ROOT
+from apps.backend.db import Database, identifier, now
+from apps.backend.import_content import plan, apply_plan, import_home, backup_database
+from apps.backend.export_quarto import export, article_source, safe_relative
+from apps.backend.integrations import fetch_metrics
+from apps.backend.integration_worker import run_once as send_review
+from apps.backend.publishing import enqueue, retry
+from apps.backend.services import load, Problem
+from apps.backend.worker import run_once
+from apps.backend.artifacts import latest
 from conftest import default_id, draft_data, mutation
 
 
@@ -44,7 +44,7 @@ def test_paragraph_roundtrip_and_safe_export(authenticated):
     source=article_source(doc,{"author":"Alessandra","date":"2026-10-04","description":"---\nexecute: true","categories":["<script>"],"image":""})
     assert "<script>" not in source and "&lt;script&gt;" in source
     assert "{{< include" not in source and '\\nexecute: true' in source
-    for path in ["../secrets.qmd","posts/../../secret/index.qmd","/etc/index.qmd","backend/index.qmd"]:
+    for path in ["../secrets.qmd","posts/../../secret/index.qmd","/etc/index.qmd","apps/backend/index.qmd"]:
         with pytest.raises(ValueError):safe_relative(path)
 
 
@@ -190,7 +190,7 @@ def test_websocket_auth_order_csrf_and_preview(authenticated,monkeypatch):
     with pytest.raises(WebSocketDenialResponse) as rejected:
         with client.websocket_connect(url,headers={"Origin":"http://other.test"}):pass
     assert rejected.value.status_code==403
-    monkeypatch.setattr("backend.live_preview.external_json",lambda *a,**k:{"html":"<p>Vista de prueba</p>","protocol_version":2})
+    monkeypatch.setattr("apps.backend.live_preview.external_json",lambda *a,**k:{"html":"<p>Vista de prueba</p>","protocol_version":2})
     with client.websocket_connect(url,headers={"Origin":"http://testserver"}) as ws:
         session=ws.receive_json()["session_id"]
         event={"session_id":session,"csrf_token":headers["X-CSRF-Token"],"sequence":1,"delta_canvas_blocks":[{"block_type":"PARAGRAPH","order_index":1,"content_payload":{"text":"Prueba\n\nDos párrafos"}}]}

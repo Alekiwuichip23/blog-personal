@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import uvicorn
 import websocket
-from backend.config import Settings
-from backend.main import create_app
+from apps.backend.config import Settings
+from apps.backend.main import create_app
 
 
 def free_port():
@@ -44,7 +44,7 @@ def main():
         origin = f"http://127.0.0.1:{port}"
         preview_token=secrets.token_urlsafe(24)
         os.environ["CMS_PREVIEW_TOKEN"]=preview_token
-        from backend.preview_service import app as preview_app
+        from apps.backend.preview_service import app as preview_app
         def start_preview():
             server=uvicorn.Server(uvicorn.Config(preview_app,host="127.0.0.1",port=preview_port,log_level="error",access_log=False))
             thread=threading.Thread(target=server.run,daemon=True);thread.start()
@@ -144,7 +144,7 @@ def main():
             js(f'document.querySelector("#username").value="browser-check";document.querySelector("#password").value={json.dumps(password)};document.querySelector("main form").requestSubmit()')
             wait('location.pathname === "/admin/" && document.querySelector(".destination") !== null')
             if diagnose:
-                from backend.import_content import plan,apply_plan
+                from apps.backend.import_content import plan,apply_plan
                 apply_plan(app.state.database,plan(app.state.database))
                 with app.state.database.transaction() as db:
                     imported_id=db.execute("SELECT document_id FROM imports LIMIT 1").fetchone()[0]
@@ -333,8 +333,8 @@ def main():
                 js('document.querySelector("#editor-actions button").click()')
                 wait('!document.querySelector("#article-reader").hidden && document.querySelector("#save-document").disabled')
                 assert js(f'fetch("/api/v1/documents/{key}").then(r=>r.json()).then(r=>r.status)')=="PUBLICADO"
-                from backend.worker import run_once
-                from backend.publishing import jobs
+                from apps.backend.worker import run_once
+                from apps.backend.publishing import jobs
                 run_once(app.state.database)
                 job=jobs(app.state.database)[0]
                 assert job["status"]=="SUCCEEDED",job
@@ -354,14 +354,14 @@ def main():
                         wait('document.readyState === "complete" && document.querySelector("main table") !== null')
                         assert js('[...document.querySelectorAll("main img")].every(i=>i.complete && i.naturalWidth>0)')
                         assert "Texto" in js('document.querySelector("main strong").textContent')
-                    cmd("Page.navigate",{"url":f"http://127.0.0.1:{http.server_port}/blog/"})
+                    cmd("Page.navigate",{"url":f"http://127.0.0.1:{http.server_port}/content/blog/"})
                     wait('document.readyState === "complete" && [...document.querySelectorAll(".quarto-listing-category .category")].some(c=>decodeURIComponent(atob(c.dataset.category))==="Desarrollo web")')
                     js('[...document.querySelectorAll(".quarto-listing-category .category")].find(c=>decodeURIComponent(atob(c.dataset.category))==="Desarrollo web").click()')
                     wait('[...document.querySelectorAll("a")].some(a=>a.href.includes("articulo-visual-de-prueba/index.html") && a.getBoundingClientRect().height>0)')
                     js('[...document.querySelectorAll(".quarto-listing-category .category")].find(c=>decodeURIComponent(atob(c.dataset.category))==="Bases de datos").click()')
                     wait('![...document.querySelectorAll("a")].some(a=>a.href.includes("articulo-visual-de-prueba/index.html") && a.getBoundingClientRect().height>0)')
                 finally:http.shutdown();http.server_close()
-            from backend.import_content import plan,apply_plan
+            from apps.backend.import_content import plan,apply_plan
             report=plan(app.state.database)
             apply_plan(app.state.database,report)
             with app.state.database.transaction() as database:

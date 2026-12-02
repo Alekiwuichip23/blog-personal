@@ -5,8 +5,8 @@ import secrets
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.config import Settings
-from backend.main import create_app
+from apps.backend.config import Settings
+from apps.backend.main import create_app
 
 
 def login(client, username, password):

@@ -1,7 +1,7 @@
 from dataclasses import replace
 import pytest
 from starlette.testclient import WebSocketDenialResponse
-from backend.db import identifier
+from apps.backend.db import identifier
 from conftest import mutation, default_id, draft_data, template_data
 
 
@@ -21,7 +21,7 @@ def test_preview_failures_are_private_and_never_mutate(authenticated, monkeypatc
     if configured:
         app.state.settings=replace(app.state.settings,preview_url='http://127.0.0.1:1/render',preview_token='never-return-this-token')
     if old_version:
-        monkeypatch.setattr('backend.live_preview.external_json',lambda *a,**k:{'html':'<p>Versión anterior</p>'})
+        monkeypatch.setattr('apps.backend.live_preview.external_json',lambda *a,**k:{'html':'<p>Versión anterior</p>'})
     with client.websocket_connect(f'/api/v1/documents/{key}/live-preview',headers={'Origin':'http://testserver'}) as ws:
         ready=ws.receive_json();assert ready['protocol_version']==2
         ws.send_json(event(ready,headers));result=ws.receive_json()
@@ -71,7 +71,7 @@ def test_confirmed_published_article_policy_preserves_landing(authenticated, kin
 
 def test_preview_accepts_landing_without_article_presentation(monkeypatch):
     from fastapi.testclient import TestClient
-    from backend.preview_service import app
+    from apps.backend.preview_service import app
     monkeypatch.setenv('CMS_PREVIEW_TOKEN','temporary-landing-preview')
     with TestClient(app) as client:
         result=client.post('/render',headers={'Authorization':'Bearer temporary-landing-preview'},json={'title':'Mi presentación','presentation':{},'canvas_blocks':[{'block_type':'PARAGRAPH','order_index':1,'content_payload':{'text':'Biografía guardada'}}]})

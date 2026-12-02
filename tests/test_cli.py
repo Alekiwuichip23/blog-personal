@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from backend.cli import main
-from backend.config import Settings
+from apps.backend.cli import main
+from apps.backend.config import Settings
 
 
 def test_create_admin_command_is_interactive_and_does_not_replace_existing(tmp_path, monkeypatch, capsys):
@@ -30,6 +30,6 @@ def test_create_admin_command_is_interactive_and_does_not_replace_existing(tmp_p
 
 
 def test_database_cannot_be_configured_inside_public_output(tmp_path):
-    from backend.config import ROOT
+    from apps.backend.config import ROOT
     with pytest.raises(ValueError):
         Settings(database=ROOT / "docs/private.sqlite3")
